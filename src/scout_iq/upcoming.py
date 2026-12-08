@@ -139,8 +139,10 @@ def upcoming_features(history: pd.DataFrame, fixtures: pd.DataFrame, players: pd
                       season: str, gameweeks: list[int]) -> pd.DataFrame:
     """Feature rows for every player in every unplayed fixture of `gameweeks`.
 
-    `history` holds played matches of `season` only (features are per season, so earlier seasons
-    don't change anything). Each slot is built separately, so each row sees only real matches.
+    `history` holds played matches of `season` only: rolling features are per season. The fixture
+    strengths (fx_*) also read last season from data/raw (difficulty.season_start), so that season's
+    merged_gw.csv and teams.csv must be there. Each slot is built separately, so each row sees only
+    real matches.
     """
     hist = history[history.season == season]
     todo = fixtures[fixtures["event"].isin(gameweeks) & ~fixtures["id"].isin(set(hist["fixture"]))].copy()
@@ -255,7 +257,7 @@ def summarise(rows: pd.DataFrame, players: pd.DataFrame, teams: pd.Series,
 def predict_upcoming(season: str | None = None, horizon: int = HORIZON,
                      model: tuple[Callable, list[str]] | None = None) -> Upcoming:
     season = season or current_season()
-    history = load_all([season])  # features are per season: earlier seasons don't change them
+    history = load_all([season])  # rolling features are per season; fx_* read last season from disk
     players = _load_players(season)
     fixtures = pd.read_csv(RAW_DIR / season / "fixtures.csv")
     played = history[history.season == season]

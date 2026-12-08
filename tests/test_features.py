@@ -144,7 +144,7 @@ def test_season_start_prior_shifts_early_fixtures():
     plain = pre_match_strength(raw).set_index(["fixture", "team_id"])
     assert plain.loc[(100, 1), "fx_xg_for"] == pytest.approx(plain.loc[(100, 2), "fx_xg_against"])
     # Team 1 ended last season strong in attack (2.0 xG), team 2 average (1.4).
-    centre = pd.DataFrame({"attack": [2.0, 1.4], "defence": [1.4, 1.4]}, index=[1, 2])
+    centre = pd.DataFrame({"attack": [2.0 / 1.4, 1.0], "defence": [1.0, 1.0]}, index=[1, 2])  # ratios
     start = lambda season: SeasonStart(centre=centre, league_xg=1.4, home_factor=1.0)  # noqa: E731
     seeded = pre_match_strength(raw, start=start).set_index(["fixture", "team_id"])
     # First match, neutral venue: team 1's xG = 2.0 x 1.4 / 1.4.
@@ -168,11 +168,14 @@ def test_season_start_from_previous_season_on_disk(tmp_path, monkeypatch):
     (raw_dir / "2024-25" / "merged_gw.csv").touch()
     monkeypatch.setattr(difficulty, "RAW_DIR", raw_dir)
     monkeypatch.setattr(difficulty, "load_season", lambda s: prev)
-    s0 = difficulty.season_start("2025-26")
+    s0 = difficulty.season_start("2025-26", carry=0.5)
     assert s0 is not None and list(s0.centre.index) == [1, 2, 4]
     # Team 1 out-created team 3 last season, so it starts above the promoted team 4 (= relegated 3)
-    # and above team 2, which has no history (league average).
+    # and above team 2, which has no history (average = 1). Both 1 and 4 are pulled half-way to 1.
     att = s0.centre["attack"]
-    assert att[1] > s0.league_xg > att[4]
-    assert att[2] == pytest.approx(s0.league_xg)
+    assert att[1] > 1 > att[4]
+    assert att[2] == pytest.approx(1.0)
+    full = difficulty.season_start("2025-26", carry=1.0).centre["attack"]
+    assert att[1] - 1 == pytest.approx(0.5 * (full[1] - 1))  # stayed up: half-way to average
+    assert att[4] - 1 == pytest.approx(0.5 * (full[4] - 1))  # promoted: pulled the same way
     assert difficulty.previous_season("toy") is None
