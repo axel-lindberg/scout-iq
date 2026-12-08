@@ -138,13 +138,6 @@ cd frontend && npm run gen:api       # after changing an API response model
 - Shirts are FPL's Premier League-licensed images, hotlinked by team `code` (not id) via
   `lib/shirts.ts`; never commit them, and swap in own SVGs there before hosting publicly.
 
-## How Axel works
-
-Axel is a KTH student learning this project well enough to explain it in interviews. After each
-feature, teach it in short lessons: plain words, a tiny worked example, how it maps to the code,
-likely interview questions, then 2-4 check questions; give feedback on the answers. Axel implements
-some experiments himself, so leave those as next steps instead of doing them.
-
 ## Current status
 
 - Predictions cover the next 5 gameweeks (`/api/predictions?horizon=5`, faded columns in the table).
@@ -170,14 +163,12 @@ some experiments himself, so leave those as next steps instead of doing them.
 
 ## Next steps
 
-- **Axel's experiment:** horizon accuracy. How does MAE grow when predicting 1, 2, 3+ gameweeks
-  ahead with form frozen at the cutoff (walk-forward, cutoff = kickoff of GW g, predict g+k)? Not
-  implemented on purpose; `upcoming_features()` is the piece to reuse.
-
+- Horizon accuracy: how MAE grows when predicting 1, 2, 3+ gameweeks ahead with form frozen at the
+  cutoff (walk-forward, cutoff = kickoff of GW g, predict g+k); `upcoming_features()` is the piece to reuse.
 - Goalkeepers are under-predicted by ~0.5 pts/match on 2026-27 (~0.14 on 2025-26), with or without
   DEFCON: look at saves / clean-sheet features or a GK-specific term.
 - Tune the DEFCON classifier separately (it reuses the regressor's tree settings), e.g. on 2025-26.
-- Small feature ideas (good for Axel): `mins_last1`/`start_last1`, days since last match, per-90
+- Small feature ideas: `mins_last1`/`start_last1`, days since last match, per-90
   rates for xG/xA/BPS, recency weights for older seasons. Decide with `compare_runs.py` on 2025-26.
 - An agent evaluation set (questions with expected tools and facts), traced in LangSmith.
 - Transfer suggestions from a later GW's point of view (analysis with a start gameweek in `team.py`).
