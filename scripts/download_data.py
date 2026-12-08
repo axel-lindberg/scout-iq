@@ -27,7 +27,7 @@ from scout_iq import fpl_api  # noqa: E402
 from scout_iq.data import RAW_DIR  # noqa: E402
 
 BASE = "https://raw.githubusercontent.com/vaastav/Fantasy-Premier-League/master/data"
-PAST_SEASONS = ["2023-24", "2024-25", "2025-26"]
+PAST_SEASONS = ["2022-23", "2023-24", "2024-25", "2025-26"]
 FILES = {
     "gws/merged_gw.csv": "merged_gw.csv",   # one row per player per played fixture
     "teams.csv": "teams.csv",
