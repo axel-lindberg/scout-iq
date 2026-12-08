@@ -16,18 +16,20 @@ model without ownership, with venue-adjusted fixture strength; source `results/d
 
 | method | MAE | RMSE | captain pts/GW | top-11 avg pts | Spearman |
 |---|--:|--:|--:|--:|--:|
-| LightGBM | 1.872 | 2.741 | 6.92 | 4.87 | 0.453 |
+| LightGBM | 1.876 | 2.740 | 6.62 | 4.74 | 0.452 |
 | season average to date (best baseline) | 1.994 | 2.895 | 6.22 | 4.53 | 0.376 |
 
-6.1% lower MAE than the best baseline. Hyperparameters were tuned on 2024-25 only.
+5.9% lower MAE than the best baseline. Hyperparameters were tuned on 2024-25 only. Feature-set
+variants are chosen on 2024-25 validation (`day2_grid.csv`), never on 2025-26.
 
 ## Architecture
 
 Data flow: FPL API (current season) / vaastav repo (past seasons) -> `data/raw/<season>/` (vaastav's
 CSV format) -> `features.py` -> LightGBM (`models/lgbm.txt`) -> `upcoming.py` (predictions for the
 next 5 gameweeks) -> `tools.py` / `agent.py` -> `api.py` (FastAPI) -> React app in `frontend/`.
-Fixture difficulty: played matches' xG -> `difficulty.py` (inside `predict_upcoming`) -> `/api/fixtures`;
-the same strengths, per fixture from earlier matches only, are model features (`pre_match_strength`).
+Fixture difficulty: played matches' xG -> `difficulty.py` (inside `predict_upcoming`) -> `/api/fixtures`.
+Model features (`pre_match_strength`) use the same method per fixture from earlier matches only, but
+start each season from last season's strengths; the Fixtures page starts from the league average.
 My team: FPL entry endpoints (`fpl_api.fetch_entry_team`) or 15 hand-picked ids -> `team.py`
 (per-GW xPts from `Upcoming.by_gw`) -> `POST /api/team/analyze` and the agent's `analyze_my_team`.
 
@@ -50,7 +52,8 @@ My team: FPL entry endpoints (`fpl_api.fetch_entry_team`) or 15 hand-picked ids 
   venue-neutral, recency-weighted, shrunk xG; `to_records()` = the `/api/fixtures` JSON.
   `pre_match_strength`: per fixture, own attack x opponent defence / league x home factor (and the
   reverse for xG against), from matches before kickoff; each season starts from `season_start` (last
-  season's strengths from `data/raw`, by team `code`, half-way to average; promoted = relegated mean).
+  season's strengths from `data/raw` as ratios to its league average, by team `code`, worth 15
+  matches; promoted = relegated mean). 2023-24 has no start (no 2022-23 data).
 - `team.py`: deterministic squad feedback: rules check, best XI (try all 8 formations), captain,
   bench order, weakest players, exact single-transfer search, pairs (sum-of-singles estimate, then
   exact re-score). Objective: best XI + captain per GW, summed over the horizon, minus 4 per hit.
@@ -169,6 +172,7 @@ some experiments himself, so leave those as next steps instead of doing them.
   transfer" option valued explicitly.
 - Link players across seasons so early-season predictions improve.
 - Fixtures page: start each season from last season's strengths too (`season_start`), as the model does.
+- Download 2022-23 so 2023-24 also gets a season start (changes the training data and every baseline).
 
 ## Decisions log
 
@@ -195,9 +199,10 @@ some experiments himself, so leave those as next steps instead of doing them.
   squad that rose in value can't pass 100% just by costing more. Solved exactly (MILP), not greedily.
 - 2026-11-20: Transfers per gameweek, counted against the week before, with FPL's roll-over (left + 1,
   max 5). Bank corrections are typed per GW instead of modelling selling prices (not in the public API).
-- 2026-12-08: Home/away via venue-adjusted fixture xG (`--venue strength`), not venue-split form:
-  split form had too few matches (MAE 1.879 vs 1.877). Fixture xG alone lost captain points in
-  GW1-3 (no history: only home advantage), so each season starts from last season's strengths
-  (carry 0.5, worth 10 matches, tuned on 2024-25 by next-match xG MSE). Result: MAE 1.877 -> 1.872,
-  top-11 4.75 -> 4.87, captain 6.97 -> 6.92 (tie). The MAE gain's 95% GW-bootstrap CI includes 0.
+- 2026-12-08: Home/away via venue-adjusted fixture xG (`--venue strength`, own attack x opponent
+  defence x home factor, each season starting from last season's strengths: carry 1.0, worth 15
+  matches, tuned on 2024-25 by next-match xG MSE). Chosen on 2024-25 validation (RMSE 2.603 -> 2.595;
+  venue-split form 2.599). Test 2025-26 is a tie: MAE 1.877 -> 1.876, captain 6.97 -> 6.62, top-11
+  4.75 -> 4.74 (95% GW-bootstrap CIs include 0). An earlier version (prior on the wrong scale) looked
+  better on test (1.872) and was briefly chosen by looking at test results: don't repeat that.
   Runs in `results/experiments/venue_*`.

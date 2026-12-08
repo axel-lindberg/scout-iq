@@ -10,12 +10,12 @@ Tested **walk-forward on the 2025-26 season**: before each gameweek the model is
 
 | 2025-26, players in contention | MAE | RMSE | Captain pick, avg pts | Top-11 picks, avg pts | Rank correlation |
 |:--|--:|--:|--:|--:|--:|
-| **LightGBM** | **1.872** | **2.741** | **6.92** | **4.87** | **0.453** |
+| **LightGBM** | **1.876** | **2.740** | **6.62** | 4.74 | **0.452** |
 | season average to date (best baseline) | 1.994 | 2.895 | 6.22 | 4.53 | 0.376 |
 | form: mean of last 5 | 2.084 | 3.003 | 4.81 | 4.19 | 0.365 |
 
-- **6.1% lower error** than the best baseline, and lower in almost every gameweek.
-- **Better picks:** the model's captain scores about 0.7 points more per gameweek. That comes from only 38 picks, so it is noisy.
+- **5.9% lower error** than the best baseline, and lower in almost every gameweek.
+- **Better picks:** the model's captain scores about 0.4 points more per gameweek. That comes from only 38 picks, so it is noisy.
 - **What matters most:** minutes over the last 3 matches (does he start?), then season and recent points.
 
 <p>
