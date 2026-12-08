@@ -119,6 +119,8 @@
     "pos_MID",
     "pos_FWD"
   ],
+  "priors": "off",
+  "prior_matches": 6.0,
   "params": {
     "objective": "regression",
     "learning_rate": 0.03,
@@ -130,8 +132,9 @@
     "verbose": -1,
     "num_leaves": 15
   },
-  "n_estimators": 112,
+  "n_estimators": 117,
   "trained_on": [
+    "2022-23",
     "2023-24",
     "2024-25",
     "2025-26",
