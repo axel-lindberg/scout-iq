@@ -49,26 +49,26 @@ and actual points within each gameweek. `oracle` knows the results and shows the
 
 ## Feature importance
 
-Permutation importance on the test season: how much MAE gets worse when one feature is
-shuffled. Measured with a model trained only on earlier seasons.
+Permutation importance: how much RMSE (and MAE) gets worse when one feature is shuffled, on the second
+half of 2026-27 (from GW8), with a model trained on every match before it.
 
-| feature       |   MAE_increase |
-|:--------------|---------------:|
-| mins_last3    |         0.0774 |
-| pts_season    |         0.0379 |
-| pts_last3     |         0.0172 |
-| bps_season    |         0.0091 |
-| ict_last3     |         0.0082 |
-| value         |         0.0055 |
-| fx_cs_prob    |         0.0051 |
-| mins_season   |         0.0049 |
-| mins_last5    |         0.0036 |
-| fx_xg_against |         0.0027 |
-| fx_xg_for     |         0.0018 |
-| team_xg_last5 |         0.0015 |
-| bps_last5     |         0.0011 |
-| opp_xgc_last5 |         0.001  |
-| bps_last3     |         0.0009 |
+| feature        |   RMSE_increase |   MAE_increase |
+|:---------------|----------------:|---------------:|
+| mins_last3     |          0.062  |         0.0674 |
+| pts_season     |          0.026  |         0.0402 |
+| pts_last3      |          0.0122 |         0.0031 |
+| value          |          0.0033 |         0.0055 |
+| opp_xgc_last5  |          0.0027 |         0.0028 |
+| mins_last5     |          0.0026 |         0.0055 |
+| saves_last3    |          0.0016 |        -0.0002 |
+| starts_last5   |          0.0011 |        -0.0022 |
+| team_ga_last5  |          0.001  |         0.0008 |
+| bps_last3      |          0.0007 |         0.0011 |
+| starts_last3   |          0.0007 |        -0.0011 |
+| played60_rate5 |          0.0007 |         0.0003 |
+| xgi_last3      |          0.0005 |         0.0008 |
+| xg_last5       |          0.0004 |         0.0013 |
+| opp_ga_last5   |          0.0004 |         0.0006 |
 
 ![Feature importance](day2_feature_importance.png)
 

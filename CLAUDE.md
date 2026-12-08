@@ -17,7 +17,7 @@ ownership, venue-adjusted fixture strength, DEFCON split model; sources `results
 
 | season | method | MAE | RMSE | captain pts/GW | top-11 avg pts | Spearman |
 |---|---|--:|--:|--:|--:|--:|
-| 2025-26 | LightGBM | 1.902 | 2.733 | 6.30 | 4.88 | 0.455 |
+| 2025-26 | LightGBM | 1.903 | 2.733 | 6.30 | 4.88 | 0.455 |
 | 2025-26 | season average to date (best baseline) | 1.994 | 2.895 | 6.22 | 4.53 | 0.376 |
 | 2026-27 (GW1-13) | LightGBM | 1.884 | 2.711 | 7.31 | 4.69 | 0.461 |
 | 2026-27 (GW1-13) | season average to date | 2.055 | 2.997 | 3.54 | 4.09 | 0.388 |
@@ -43,7 +43,7 @@ My team: FPL entry endpoints (`fpl_api.fetch_entry_team`) or 15 hand-picked ids 
   `venue=`: `strength` (default, `fx_*`), `split` (season xG at this venue), `both`, `none`.
   DEFCON features (`dc_*`, `dchit_*`, `dc90_season`; NaN before 2025-26) only with `defcon=True`.
 - `evaluate.py`: baselines, MAE/RMSE, "players in contention" mask, `gw_bootstrap` (paired 95%
-  interval over gameweeks), `permutation_mae` (feature importance for any predict function).
+  interval over gameweeks), `permutation_importance` (RMSE and MAE increase, any predict function).
 - `model.py`: LightGBM fit, grid search with early stopping (on l2), walk-forward evaluation.
   `SplitModel` (default): regressor on points minus DEFCON points (same target in every season) +
   2 x P(DEFCON threshold) from a binary LightGBM trained on 2025+ outfield rows; saved as
@@ -208,8 +208,11 @@ cd frontend && npm run gen:api       # after changing an API response model
   captain 6.97 -> 6.62, CIs include 0). A buggy version once won on test and was briefly picked by
   looking at it: choose on validation only. Runs in `results/experiments/venue_*`.
 - 2026-12-08: DEFCON (2 pts, from 2025-26) as a split model: points without DEFCON + 2 x P(threshold).
-  Chosen on 2025-26, the first season with DEFCON data, since 2024-25 can't judge it. RMSE -0.0070
-  [-0.0110, -0.0032] vs no DEFCON (seed 1: -0.0048); DEFCON as plain features only -0.0035. Seed noise
-  ~0.0005. Test 2026-27: RMSE -0.0027 [-0.0088, +0.0029] (a tie) and defender bias +0.27 -> +0.08
-  pts/match on both seasons. MAE rises ~0.027 (a 0-or-2 bonus moves the mean from the median); picked
-  on RMSE because FPL needs the mean. 2025-26 headline changed: MAE 1.876 -> 1.902, RMSE 2.740 -> 2.733.
+  Chosen on 2025-26, the first season with DEFCON data, since 2024-25 can't judge it. RMSE -0.0069
+  [-0.0110, -0.0034] vs no DEFCON (seed 1, grid included: -0.0051); DEFCON as plain features only
+  -0.0035. Seed noise ~0.0006. Test 2026-27: RMSE -0.0027 [-0.0088, +0.0029] (a tie) and defender bias
+  +0.27 -> +0.08 pts/match on both seasons. MAE rises ~0.027 (a 0-or-2 bonus moves the mean from the
+  median); picked on RMSE because FPL needs the mean. Until 2000 DEFCON rows exist (early 2025-26) the
+  regressor keeps DEFCON in its target. 2025-26 headline: MAE 1.876 -> 1.903, RMSE 2.740 -> 2.733.
+  Feature importance is now RMSE-first, measured on the test season's second half (DEFCON features
+  lower MAE when shuffled, for the same mean-vs-median reason).

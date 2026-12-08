@@ -6,11 +6,11 @@
 
 ## Results
 
-Tested **walk-forward on the 2025-26 season**: before each gameweek the model is retrained on every earlier match and then predicts that gameweek, as it would be used live. Hyperparameters were tuned on 2024-25 only. The current season, 2026-27, is a second held-out test.
+Evaluated **walk-forward**: before each gameweek the model is retrained on every earlier match and then predicts that gameweek, as it would be used live. Hyperparameters were tuned on 2024-25 only. 2025-26 is the main evaluation season, but it was also used to choose how to model defensive-contribution points, which only exist from 2025-26. So the current season, 2026-27, on which nothing was chosen, is the untouched test.
 
 | Players in contention | MAE | RMSE | Captain pick, avg pts | Top-11 picks, avg pts | Rank correlation |
 |:--|--:|--:|--:|--:|--:|
-| **LightGBM**, 2025-26 | **1.902** | **2.733** | **6.30** | **4.88** | **0.455** |
+| **LightGBM**, 2025-26 | **1.903** | **2.733** | **6.30** | **4.88** | **0.455** |
 | season average to date (best baseline) | 1.994 | 2.895 | 6.22 | 4.53 | 0.376 |
 | form: mean of last 5 | 2.084 | 3.003 | 4.81 | 4.19 | 0.365 |
 | **LightGBM**, 2026-27 GW1-13 | **1.884** | **2.711** | **7.31** | **4.69** | **0.461** |

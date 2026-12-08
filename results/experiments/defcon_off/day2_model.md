@@ -49,26 +49,26 @@ and actual points within each gameweek. `oracle` knows the results and shows the
 
 ## Feature importance
 
-Permutation importance on the test season: how much MAE gets worse when one feature is
-shuffled. Measured with a model trained only on earlier seasons.
+Permutation importance: how much RMSE (and MAE) gets worse when one feature is shuffled, on the second
+half of 2025-26 (from GW20), with a model trained on every match before it.
 
-| feature       |   MAE_increase |
-|:--------------|---------------:|
-| mins_last3    |         0.0564 |
-| pts_season    |         0.0466 |
-| bps_season    |         0.0126 |
-| pts_last3     |         0.0098 |
-| ict_last3     |         0.0078 |
-| value         |         0.0058 |
-| mins_last5    |         0.0045 |
-| team_xg_last5 |         0.0041 |
-| fx_xg_against |         0.0031 |
-| bps_last5     |         0.0024 |
-| fx_cs_prob    |         0.0017 |
-| bps_last3     |         0.0016 |
-| mins_season   |         0.0015 |
-| pts_last5     |         0.0015 |
-| xgi_last3     |         0.0014 |
+| feature       |   RMSE_increase |   MAE_increase |
+|:--------------|----------------:|---------------:|
+| mins_last3    |          0.0676 |         0.0701 |
+| pts_season    |          0.0322 |         0.0432 |
+| pts_last3     |          0.0185 |         0.0201 |
+| fx_cs_prob    |          0.008  |         0.0094 |
+| value         |          0.0057 |         0.0055 |
+| ict_last3     |          0.0032 |         0.006  |
+| fx_xg_against |          0.0027 |         0.0072 |
+| xgi_season    |          0.0017 |        -0.0011 |
+| team_xg_last5 |          0.0013 |         0.0026 |
+| mins_season   |          0.001  |         0.0015 |
+| mins_last5    |          0.0009 |         0.0054 |
+| opp_xgc_last5 |          0.0008 |         0.0008 |
+| starts_last3  |          0.0008 |        -0.0013 |
+| threat_last3  |          0.0006 |        -0.0034 |
+| starts_last5  |          0.0003 |        -0.0001 |
 
 ![Feature importance](day2_feature_importance.png)
 

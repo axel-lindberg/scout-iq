@@ -49,26 +49,26 @@ and actual points within each gameweek. `oracle` knows the results and shows the
 
 ## Feature importance
 
-Permutation importance on the test season: how much MAE gets worse when one feature is
-shuffled. Measured with a model trained only on earlier seasons.
+Permutation importance: how much RMSE (and MAE) gets worse when one feature is shuffled, on the second
+half of 2025-26 (from GW20), with a model trained on every match before it.
 
-| feature       |   MAE_increase |
-|:--------------|---------------:|
-| mins_last3    |         0.0548 |
-| pts_season    |         0.043  |
-| bps_season    |         0.0129 |
-| pts_last3     |         0.0073 |
-| value         |         0.007  |
-| ict_last3     |         0.0069 |
-| mins_last5    |         0.0042 |
-| fx_xg_against |         0.0038 |
-| team_xg_last5 |         0.0036 |
-| fx_cs_prob    |         0.0029 |
-| bps_last5     |         0.0021 |
-| bps_last3     |         0.0019 |
-| pts_last5     |         0.0016 |
-| mins_season   |         0.0014 |
-| fx_xg_for     |         0.0013 |
+| feature         |   RMSE_increase |   MAE_increase |
+|:----------------|----------------:|---------------:|
+| mins_last3      |          0.0635 |         0.0701 |
+| pts_season      |          0.0281 |         0.0403 |
+| pts_last3       |          0.0161 |         0.0157 |
+| fx_cs_prob      |          0.0107 |         0.0083 |
+| value           |          0.0058 |         0.0054 |
+| dc_last3        |          0.0019 |         0.0022 |
+| ict_last3       |          0.0018 |         0.0048 |
+| bps_season      |          0.0017 |         0.0135 |
+| xgi_season      |          0.0017 |        -0.0002 |
+| fx_xg_against   |          0.0015 |         0.0018 |
+| mins_last5      |          0.0011 |         0.0042 |
+| team_xg_last5   |          0.001  |         0.0023 |
+| mins_season     |          0.001  |         0.0016 |
+| threat_last3    |          0.0009 |        -0.0041 |
+| influence_last3 |          0.0006 |        -0.0002 |
 
 ![Feature importance](day2_feature_importance.png)
 
