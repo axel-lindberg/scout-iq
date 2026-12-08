@@ -23,7 +23,9 @@ from scout_iq.data import ROOT  # noqa: E402
 from scout_iq.evaluate import (  # noqa: E402
     baseline_form5, baseline_season_avg, per_gameweek_mae, relevant_mask, score_table,
 )
-from scout_iq.features import TARGET, feature_columns, OWNERSHIP_FEATURES, DEFAULT_OWNERSHIP  # noqa: E402
+from scout_iq.features import (  # noqa: E402
+    DEFAULT_OWNERSHIP, DEFAULT_VENUE, OWNERSHIP_FEATURES, TARGET, VENUE_FEATURES, feature_columns,
+)
 from scout_iq.fpl_metrics import per_player_gw, pick_quality  # noqa: E402
 from scout_iq.model import fit, select_params, walk_forward  # noqa: E402
 
@@ -36,6 +38,8 @@ TRAIN_S, VALID_S, TEST_S = "2023-24", "2024-25", "2025-26"
 def main() -> None:
     ap = argparse.ArgumentParser(description="Tune, walk-forward evaluate and (optionally) save LightGBM.")
     ap.add_argument("--ownership", choices=sorted(OWNERSHIP_FEATURES), default=DEFAULT_OWNERSHIP)
+    ap.add_argument("--venue", choices=sorted(VENUE_FEATURES), default=DEFAULT_VENUE,
+                    help="home/away features: fixture strength (fx_*), venue-split form, both or none")
     ap.add_argument("--experiment", metavar="NAME",
                     help="write to results/experiments/NAME/ and don't save the deployed model")
     args = ap.parse_args()
@@ -45,8 +49,8 @@ def main() -> None:
     MODELS.mkdir(exist_ok=True)
     
     df = pd.read_parquet(FEATURES)
-    feats = feature_columns(df, ownership=args.ownership)
-    print(f"Ownership variant: {args.ownership} ({len(feats)} features) -> {out_dir.relative_to(ROOT)}")
+    feats = feature_columns(df, ownership=args.ownership, venue=args.venue)
+    print(f"Ownership: {args.ownership}, venue: {args.venue} ({len(feats)} features) -> {out_dir.relative_to(ROOT)}")
     # RESULTS.mkdir(exist_ok=True)
     # MODELS.mkdir(exist_ok=True)
 
@@ -126,7 +130,7 @@ def main() -> None:
     gain = 100 * (base - rel_t.loc["LightGBM", "MAE"]) / base
     best_row = grid.iloc[0]
     md = [
-        f"# Day 2: LightGBM vs baselines (ownership: {args.ownership})",
+        f"# Day 2: LightGBM vs baselines (ownership: {args.ownership}, venue: {args.venue})",
         "",
         f"Walk-forward on {TEST_S}: for every gameweek the model is retrained on all fixtures that",
         "kicked off before it, then predicts that gameweek. Hyperparameters were chosen on",

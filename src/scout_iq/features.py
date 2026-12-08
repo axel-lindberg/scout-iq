@@ -10,6 +10,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from .difficulty import pre_match_strength
+
 TARGET = "total_points"
 
 # Per-player stats to summarise over recent fixtures.
@@ -34,6 +36,7 @@ PLAYER_STATS = {
 WINDOWS = (3, 5)
 
 POSITIONS = ["GK", "DEF", "MID", "FWD"]
+VENUE_PRIOR = 3.0  # venue-split form is shrunk toward the team's all-venue form by this many matches
 
 def _rolling_past(g: pd.core.groupby.SeriesGroupBy, window: int) -> pd.Series:
     """Mean over the previous `window` rows of each group, excluding the current row."""
@@ -81,7 +84,7 @@ def _team_table(df: pd.DataFrame) -> pd.DataFrame:
     """One row per team per fixture with rolling attack/defence form from past fixtures."""
     t = (
         df.groupby(["season", "fixture", "team_id"])
-        .agg(kickoff_time=("kickoff_time", "first"),
+        .agg(kickoff_time=("kickoff_time", "first"), was_home=("was_home", "first"),
              gf=("team_goals_for", "first"), ga=("team_goals_against", "first"),
              xg=("expected_goals", "sum"), xgc=("expected_goals_conceded", "max"))
         .reset_index()
@@ -90,16 +93,26 @@ def _team_table(df: pd.DataFrame) -> pd.DataFrame:
     g = t.groupby(["season", "team_id"], sort=False)
     for col in ("gf", "ga", "xg", "xgc"):
         t[f"{col}_last5"] = _rolling_past(g[col], 5)
-    return t[["season", "fixture", "team_id", "gf_last5", "ga_last5", "xg_last5", "xgc_last5"]]
+    # Season form at this match's venue (home form for a home match), shrunk toward all-venue form.
+    gv = t.groupby(["season", "team_id", "was_home"], sort=False)
+    for col in ("xg", "xgc"):
+        overall = g[col].transform(lambda s: s.shift(1).expanding().mean())
+        v_sum = gv[col].transform(lambda s: s.shift(1).expanding().sum()).fillna(0.0)
+        v_n = gv[col].transform(lambda s: s.shift(1).expanding().count()).fillna(0.0)
+        t[f"{col}_venue"] = (v_sum + VENUE_PRIOR * overall) / (v_n + VENUE_PRIOR)
+    keep = [c for c in t.columns if c.endswith(("_last5", "_venue"))]
+    return t[["season", "fixture", "team_id", *keep]]
 
 
 def add_team_features(df: pd.DataFrame) -> pd.DataFrame:
     t = _team_table(df)
-    own = t.rename(columns={c: f"team_{c}" for c in t.columns if c.endswith("_last5")})
-    opp = t.rename(columns={"team_id": "opponent_team",
-                            **{c: f"opp_{c}" for c in t.columns if c.endswith("_last5")}})
+    stats = [c for c in t.columns if c.endswith(("_last5", "_venue"))]
+    own = t.rename(columns={c: f"team_{c}" for c in stats})
+    opp = t.rename(columns={"team_id": "opponent_team", **{c: f"opp_{c}" for c in stats}})
     df = df.merge(own, on=["season", "fixture", "team_id"], how="left")
     df = df.merge(opp, on=["season", "fixture", "opponent_team"], how="left")
+    # Venue-adjusted expected goals for this match (difficulty.py's strengths, earlier matches only).
+    df = df.merge(pre_match_strength(df), on=["season", "fixture", "team_id"], how="left")
     return df
 
 
@@ -124,13 +137,26 @@ OWNERSHIP_FEATURES = {
     "none": [],
 }
 
+DEFAULT_VENUE = "none"
+FIXTURE_STRENGTH = ["fx_xg_for", "fx_xg_against", "fx_cs_prob"]
+VENUE_SPLIT = ["team_xg_venue", "team_xgc_venue", "opp_xg_venue", "opp_xgc_venue"]
+VENUE_FEATURES = {
+    "none": [],
+    "strength": FIXTURE_STRENGTH,
+    "split": VENUE_SPLIT,
+    "both": FIXTURE_STRENGTH + VENUE_SPLIT,
+}
 
-def feature_columns(df: pd.DataFrame, ownership: str = DEFAULT_OWNERSHIP) -> list[str]:
+
+def feature_columns(df: pd.DataFrame, ownership: str = DEFAULT_OWNERSHIP,
+                    venue: str = DEFAULT_VENUE) -> list[str]:
     """Columns a model is allowed to use (all known before kickoff)."""
     cols = ["n_prev", "value", "was_home", *OWNERSHIP_FEATURES[ownership], "played60_rate5"]
     cols += [c for c in df.columns if any(c.startswith(f"{s}_last") for s in PLAYER_STATS)]
     cols += [c for c in df.columns if c.endswith("_season")]
     cols += [c for c in df.columns if c.startswith(("team_gf_", "team_ga_", "team_xg_", "team_xgc_",
-                                                    "opp_gf_", "opp_ga_", "opp_xg_", "opp_xgc_"))]
+                                                    "opp_gf_", "opp_ga_", "opp_xg_", "opp_xgc_"))
+             and c.endswith("_last5")]
+    cols += VENUE_FEATURES[venue]
     cols += [f"pos_{p}" for p in POSITIONS]
     return list(dict.fromkeys(cols))

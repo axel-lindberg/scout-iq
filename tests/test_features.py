@@ -89,3 +89,47 @@ def test_prev_ownership_double_gameweek():
     assert df.loc[(1, 101), "log_selected_prev"] == pytest.approx(expected)
     assert df.loc[(1, 102), "log_selected_prev"] == pytest.approx(expected)
     
+
+
+VENUE_COLS = feature_columns(build_features(_toy()), venue="both")
+
+
+def test_venue_features_ignore_this_fixture():
+    raw = _toy()
+    raw.loc[raw.fixture == 102, ["expected_goals", "expected_goals_conceded", "total_points"]] = [9.0, 9.0, 99]
+    a = build_features(_toy())
+    b = build_features(raw)
+    cols = ["fx_xg_for", "fx_xg_against", "fx_cs_prob", "team_xg_venue", "team_xgc_venue",
+            "opp_xg_venue", "opp_xgc_venue"]
+    assert set(cols) <= set(VENUE_COLS)
+    assert np.allclose(a[a.fixture == 102][cols].to_numpy(float), b[b.fixture == 102][cols].to_numpy(float),
+                       equal_nan=True)
+    # ...but a later fixture does see it.
+    raw2 = pd.concat([raw, _toy().assign(fixture=lambda d: d.fixture + 3, GW=lambda d: d.GW + 3,
+                                         kickoff_time=lambda d: d.kickoff_time + pd.Timedelta(days=21))])
+    c = build_features(raw2)
+    assert c[c.fixture == 103].fx_xg_for.iloc[0] != pytest.approx(a[a.fixture == 102].fx_xg_for.iloc[0])
+
+
+def test_first_fixture_strength_is_league_average_with_home_advantage():
+    df = build_features(_toy())
+    first = df[df.fixture == 100].set_index("element")
+    home, away = first.loc[1], first.loc[2]  # player 1 is at home in fixture 100
+    assert home.was_home == 1 and away.was_home == 0
+    assert home.fx_xg_for > away.fx_xg_for
+    assert home.fx_xg_against < away.fx_xg_against
+    assert home.fx_xg_for == pytest.approx(away.fx_xg_against)  # same match, two views
+
+
+def test_venue_form_uses_same_venue_matches():
+    df = build_features(_toy()).set_index(["element", "fixture"])
+    # Team 1: home in 100 and 102 (xG 0.2), away in 101 (xG 1.0). Before 102 its home form is pulled
+    # from the one home match (0.2) toward its all-venue mean (0.6): (0.2 + 3 * 0.6) / (1 + 3) = 0.5.
+    assert df.loc[(1, 102), "team_xg_venue"] == pytest.approx(0.5)
+    # Opponent (team 2) is away in 102; its one away match (100) had xG 0.1, all-venue mean 0.1.
+    assert df.loc[(1, 102), "opp_xg_venue"] == pytest.approx(0.1)
+
+
+def test_default_feature_set_has_no_venue_columns():
+    feats = feature_columns(build_features(_toy()))
+    assert not any(c.endswith("_venue") or c.startswith("fx_") for c in feats)

@@ -166,3 +166,45 @@ def to_records(fd: FixtureDifficulty | None) -> dict:
                       "totals": {m: r3(totals.at[t.id, m]) for m in MODES}, "gameweeks": cells})
     return {"gameweeks": list(fd.gameweeks), "league_xg": r3(fd.league_xg), "home_factor": r3(fd.home_factor),
             "half_life": HALF_LIFE, "prior_matches": PRIOR_MATCHES, "teams": teams}
+
+
+def pre_match_strength(rows: pd.DataFrame, half_life: float = HALF_LIFE,
+                       prior: float = PRIOR_MATCHES) -> pd.DataFrame:
+    """Venue-adjusted expected goals for every team in every fixture, from earlier matches only.
+
+    rows: one row per player per fixture (season, fixture, team_id, opponent_team, was_home,
+    kickoff_time, expected_goals, total_points). Unplayed rows (no total_points) are rated but never
+    used as history. Per season, like the Fixtures page: strengths shrink to the league average.
+
+    For each fixture, with home factor h (x h at home, / h away) and league average L:
+    - fx_xg_for = own attack x opponent defence / L x venue
+    - fx_xg_against = opponent attack x own defence / L / venue
+    - fx_cs_prob = exp(-fx_xg_against)
+    Returns one row per (season, fixture, team_id).
+    """
+    out = []
+    for season, srows in rows.groupby("season", sort=False):
+        played = srows[srows["total_points"].notna()]
+        matches = team_matches(played)
+        fx = (srows.groupby(["fixture", "team_id"])
+              .agg(opponent_team=("opponent_team", "first"), was_home=("was_home", "first"),
+                   kickoff_time=("kickoff_time", "first"))
+              .reset_index())
+        teams = sorted(set(fx.team_id) | set(fx.opponent_team))
+        for kick, at in fx.groupby("kickoff_time", sort=True):
+            past = matches[matches.kickoff_time < kick]
+            league = float(past.xg.mean()) if len(past) else DEFAULT_LEAGUE_XG
+            home = home_factor(past)
+            s = team_strength(past, teams, league, home, half_life=half_life, prior=prior)
+            venue = np.where(at.was_home == 1, home, 1 / home)
+            own, opp = s.reindex(at.team_id), s.reindex(at.opponent_team)
+            xg_for = own.attack.to_numpy() * opp.defence.to_numpy() / league * venue
+            xg_against = opp.attack.to_numpy() * own.defence.to_numpy() / league / venue
+            out.append(pd.DataFrame({"season": season, "fixture": at.fixture.to_numpy(),
+                                     "team_id": at.team_id.to_numpy(), "fx_xg_for": xg_for,
+                                     "fx_xg_against": xg_against}))
+    if not out:
+        return pd.DataFrame(columns=["season", "fixture", "team_id", "fx_xg_for", "fx_xg_against", "fx_cs_prob"])
+    res = pd.concat(out, ignore_index=True)
+    res["fx_cs_prob"] = np.exp(-res.fx_xg_against)
+    return res
