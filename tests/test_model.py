@@ -52,6 +52,20 @@ def test_no_classifier_without_enough_defcon_rows():
     assert np.allclose(m.predict(df), m.main.predict(df[m.features]))
 
 
+def test_without_classifier_main_model_keeps_defcon_points():
+    # Few DEFCON rows (e.g. GW2 of the first DEFCON season): nothing adds DEFCON back, so the regressor
+    # must learn total points, not points minus DEFCON.
+    df = _rows(n=3000)
+    df.loc[df.index[200:], "dc90"] = np.nan  # only 200 new-season rows have DEFCON data
+    df["dc_hit"] = np.where(df.dc90.notna(), df.dc_hit, np.nan)
+    df["total_points"] = df.form + 2.0 * (df.pos_GK == 0) + np.random.default_rng(1).normal(0, 0.3, len(df))
+    df.loc[df.dc90.notna() & (df.pos_GK == 0), "dc_hit"] = 1.0  # their 2 points are DEFCON
+    m = fit_split(df, ["form", "pos_GK"], ["form", "pos_GK", "dc90"], PARAMS, 100)
+    assert m.defcon is None
+    outfield = df[df.pos_GK == 0]
+    assert m.predict(outfield).mean() == pytest.approx(outfield.total_points.mean(), abs=0.1)
+
+
 def test_saved_split_model_predicts_the_same(tmp_path, monkeypatch):
     df = _rows()
     m = fit_split(df, ["form", "pos_GK"], ["form", "pos_GK", "dc90"], PARAMS, 50)
@@ -66,6 +80,11 @@ def test_saved_split_model_predicts_the_same(tmp_path, monkeypatch):
         predict, features = upcoming._model()
         assert features == ["form", "pos_GK", "dc90"]
         assert np.allclose(predict(df[features]), m.predict(df))
+        # Meta lists DEFCON features but the file is gone: a clear error, not a LightGBM one.
+        (tmp_path / "lgbm_defcon.txt").unlink()
+        upcoming._model.cache_clear()
+        with pytest.raises(FileNotFoundError, match="lgbm_defcon.txt is missing"):
+            upcoming._model()
         # An old-style meta (no defcon_features) still loads a single Booster.
         (tmp_path / "meta.json").write_text(json.dumps({"features": m.features}))
         upcoming._model.cache_clear()

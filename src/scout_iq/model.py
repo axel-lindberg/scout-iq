@@ -58,7 +58,8 @@ class SplitModel:
     DEFCON points exist only from 2025-26. One model on total points would have to learn the rule
     change from a minority of rows, so the regressor learns points without DEFCON (the same target in
     every season) and a classifier, trained on seasons with DEFCON data only, adds the new term.
-    `main` / `defcon` are fitted sklearn models or Boosters loaded from disk; `defcon` may be None.
+    `main` / `defcon` are fitted sklearn models or Boosters loaded from disk. With too little DEFCON
+    data `defcon` is None and `main` is trained on total points instead (see `fit_split`).
     """
     main: object
     defcon: object | None
@@ -82,8 +83,6 @@ class SplitModel:
 
 def fit_split(train: pd.DataFrame, features: list[str], defcon_features: list[str], params: dict,
               n_estimators: int, seed: int = 0) -> SplitModel:
-    main = lgb.LGBMRegressor(**params, n_estimators=n_estimators, random_state=seed)
-    main.fit(train[features], train[TARGET] - defcon_points(train))
     dc = train[train["dc_hit"].notna() & (train["pos_GK"] == 0)]
     clf = None
     if len(dc) >= DEFCON_MIN_ROWS:
@@ -91,10 +90,15 @@ def fit_split(train: pd.DataFrame, features: list[str], defcon_features: list[st
         clf = lgb.LGBMClassifier(**{**params, "objective": "binary"}, n_estimators=n_estimators,
                                  random_state=seed)
         clf.fit(dc[defcon_features], dc["dc_hit"])
+    # Without a classifier nothing adds DEFCON back, so the regressor keeps it in its target.
+    target = train[TARGET] - defcon_points(train) if clf is not None else train[TARGET]
+    main = lgb.LGBMRegressor(**params, n_estimators=n_estimators, random_state=seed)
+    main.fit(train[features], target)
     return SplitModel(main, clf, features, defcon_features)
 
 
-def select_params(train: pd.DataFrame, valid: pd.DataFrame, features: list[str]) -> tuple[dict, int, pd.DataFrame]:
+def select_params(train: pd.DataFrame, valid: pd.DataFrame, features: list[str],
+                  seed: int = 0) -> tuple[dict, int, pd.DataFrame]:
     """Small grid search on players in contention.
 
     Early stopping and model choice use squared error (RMSE), the same loss the model optimises.
@@ -105,7 +109,7 @@ def select_params(train: pd.DataFrame, valid: pd.DataFrame, features: list[str])
     rows, best = [], None
     for leaves, mcs in itertools.product(GRID["num_leaves"], GRID["min_child_samples"]):
         params = {**BASE_PARAMS, "num_leaves": leaves, "min_child_samples": mcs}
-        model = lgb.LGBMRegressor(**params, n_estimators=3000, random_state=0)
+        model = lgb.LGBMRegressor(**params, n_estimators=3000, random_state=seed)
         model.fit(
             train[features], train[TARGET],
             eval_set=[(valid.loc[rel, features], valid.loc[rel, TARGET])],
