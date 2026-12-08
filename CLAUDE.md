@@ -134,7 +134,8 @@ cd frontend && npm run gen:api       # after changing an API response model
 
 - Work on a branch, open a PR, ask Axel before merging. CI (`.github/workflows/ci.yml`) runs pytest
   and the frontend typecheck/lint/test/build plus a check that `schema.gen.ts` matches `openapi.json`.
-- One commit per logical change, imperative message describing it (never "Day N").
+- Commit sparingly: at milestones (a working, tested piece of the task), not after every small
+  change; a few commits per branch. Imperative message describing it (never "Day N").
   Author: `Axel Lindberg <axelahus@gmail.com>`.
 - New logic needs tests. Backend tests never hit the network or read `data/raw` (`conftest.py`):
   use saved JSON in `tests/fixtures/` and fake OpenAI clients.
@@ -170,6 +171,9 @@ cd frontend && npm run gen:api       # after changing an API response model
 
 ## Next steps
 
+- **In progress: decision backtest**, plan in `docs/plans/decision-backtest.md` (branch
+  `decision-backtest`). Replay a season with `team.py` managing a squad from deadline predictions
+  and score real points; also gives horizon accuracy (the item below).
 - Horizon accuracy: how MAE grows when predicting 1, 2, 3+ gameweeks ahead with form frozen at the
   cutoff (walk-forward, cutoff = kickoff of GW g, predict g+k); `upcoming_features()` is the piece to reuse.
 - Goalkeepers are under-predicted by ~0.5 pts/match on 2026-27 (~0.14 on 2025-26), with or without
