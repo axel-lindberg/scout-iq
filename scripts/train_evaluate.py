@@ -25,9 +25,10 @@ from scout_iq.evaluate import (  # noqa: E402
     score_table,
 )
 from scout_iq.features import (  # noqa: E402
-    DEFAULT_DEFCON_MODE, DEFAULT_OWNERSHIP, DEFAULT_VENUE, DEFCON_MODES, OWNERSHIP_FEATURES, TARGET,
-    VENUE_FEATURES, feature_columns,
+    DEFAULT_DEFCON_MODE, DEFAULT_OWNERSHIP, DEFAULT_PRIORS, DEFAULT_VENUE, DEFCON_MODES, OWNERSHIP_FEATURES,
+    PRIOR_MODES, TARGET, VENUE_FEATURES, feature_columns,
 )
+from scout_iq.priors import PRIOR_MATCHES, add_blend_features
 from scout_iq.fpl_metrics import per_player_gw, pick_quality  # noqa: E402
 from scout_iq.model import fit, fit_split, select_params, walk_forward  # noqa: E402
 
@@ -45,6 +46,11 @@ def main() -> None:
     ap.add_argument("--defcon", choices=DEFCON_MODES, default=DEFAULT_DEFCON_MODE,
                     help="defensive contributions (data from 2025-26): ignore, as features, or a split "
                          "model (points without DEFCON + 2 x P(threshold))")
+    ap.add_argument("--priors", choices=list(PRIOR_MODES), default=DEFAULT_PRIORS,
+                    help="player priors from the 2 previous seasons: none, prior columns, or those plus "
+                         "season averages shrunk toward the prior")
+    ap.add_argument("--prior-matches", type=float, default=PRIOR_MATCHES,
+                    help="weight of the prior in the blended averages, in matches (experiments only)")
     ap.add_argument("--test-season", default=DEFAULT_TEST_S,
                     help="walk-forward season (2026-27 = the held-out current season, experiments only)")
     ap.add_argument("--seed", type=int, default=0,
@@ -52,8 +58,9 @@ def main() -> None:
     ap.add_argument("--experiment", metavar="NAME",
                     help="write to results/experiments/NAME/ and don't save the deployed model")
     args = ap.parse_args()
-    if not args.experiment and (args.test_season != DEFAULT_TEST_S or args.seed != 0):
-        ap.error("--test-season and --seed are for experiments: add --experiment NAME")
+    if not args.experiment and (args.test_season != DEFAULT_TEST_S or args.seed != 0
+                                or args.prior_matches != PRIOR_MATCHES):
+        ap.error("--test-season, --seed and --prior-matches are for experiments: add --experiment NAME")
     TEST_S = args.test_season
     
     out_dir = RESULTS / "experiments" / args.experiment if args.experiment else RESULTS
@@ -61,9 +68,11 @@ def main() -> None:
     MODELS.mkdir(exist_ok=True)
     
     df = pd.read_parquet(FEATURES)
-    feats = feature_columns(df, ownership=args.ownership, venue=args.venue, defcon=args.defcon == "features")
-    dc_feats = (feature_columns(df, ownership=args.ownership, venue=args.venue, defcon=True)
-                if args.defcon == "split" else None)
+    if args.prior_matches != PRIOR_MATCHES:
+        df = add_blend_features(df, k=args.prior_matches)
+    cols = dict(ownership=args.ownership, venue=args.venue, priors=args.priors)
+    feats = feature_columns(df, **cols, defcon=args.defcon == "features")
+    dc_feats = feature_columns(df, **cols, defcon=True) if args.defcon == "split" else None
 
     def train(rows: pd.DataFrame):
         """-> (predict function on whole rows, fitted model)."""
@@ -72,8 +81,8 @@ def main() -> None:
             return m.predict, m
         m = fit(rows, feats, params, n_est, seed=args.seed)
         return (lambda X: m.predict(X[feats])), m
-    print(f"Ownership: {args.ownership}, venue: {args.venue}, defcon: {args.defcon}, test: {TEST_S}, "
-          f"seed: {args.seed} ({len(feats)} features) -> {out_dir.relative_to(ROOT)}")
+    print(f"Ownership: {args.ownership}, venue: {args.venue}, defcon: {args.defcon}, priors: {args.priors} "
+          f"(k={args.prior_matches:g}), test: {TEST_S}, seed: {args.seed} ({len(feats)} features) -> {out_dir.relative_to(ROOT)}")
     # RESULTS.mkdir(exist_ok=True)
     # MODELS.mkdir(exist_ok=True)
 
@@ -134,6 +143,7 @@ def main() -> None:
             final.defcon.booster_.save_model(str(tmp["lgbm_defcon.txt"]))
         tmp["lgbm_meta.json"].write_text(json.dumps(
             {"features": feats, "defcon_features": dc_feats if has_defcon else None,
+             "priors": args.priors, "prior_matches": args.prior_matches,
              "params": {k: v for k, v in params.items() if k != "n_jobs"},
              "n_estimators": n_est, "trained_on": sorted(df.season.unique().tolist())}, indent=2))
         os.replace(tmp["lgbm.txt"], MODELS / "lgbm.txt")
@@ -172,7 +182,9 @@ def main() -> None:
     best_row = grid.iloc[0]
     md = [
         f"# Day 2: LightGBM vs baselines (ownership: {args.ownership}, venue: {args.venue}, "
-        f"defcon: {args.defcon}, test: {TEST_S}, seed: {args.seed})",
+        f"defcon: {args.defcon}, priors: {args.priors}"
+        + (f" k={args.prior_matches:g}" if args.priors == "blend" else "")
+        + f", test: {TEST_S}, seed: {args.seed})",
         "",
         f"Walk-forward on {TEST_S}: for every gameweek the model is retrained on all fixtures that",
         "kicked off before it, then predicts that gameweek. Hyperparameters were chosen on",
