@@ -23,9 +23,13 @@ score, a blank is none (0), so "5.4" reads as "worth 5.4 average fixtures".
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
+from typing import Callable
 
 import numpy as np
 import pandas as pd
+
+from .data import RAW_DIR, load_season
 
 HALF_LIFE = 12.0          # matches; a match 12 games ago counts half as much as the latest
 PRIOR_MATCHES = 5.0       # shrinkage toward the league average
@@ -33,6 +37,11 @@ DEFAULT_LEAGUE_XG = 1.45  # 2023-24 to 2025-26, xG per team per match (used befo
 DEFAULT_HOME_FACTOR = 1.07  # sqrt(home xG / away xG) over 2023-24 to 2025-26
 MIN_MATCHES_FOR_HOME = 100  # team-matches (5 gameweeks) before the season's own home factor is used
 STRENGTH_STEP = 0.10      # fallback only: +-10% xG per point of FPL's strength_overall (1-5)
+# Model features only (pre_match_strength): a season starts from last season's final strengths,
+# pulled this far toward the league average (1 = keep them, 0 = league average), worth this many
+# matches. Promoted teams start from the mean of the teams they replaced. Tuned on 2024-25.
+CARRY_OVER = 0.5
+CARRY_MATCHES = 10.0
 MODES = ("overall", "attack", "defence")
 
 
@@ -68,9 +77,10 @@ def home_factor(matches: pd.DataFrame) -> float:
 
 def team_strength(matches: pd.DataFrame, team_ids, league_xg: float, home: float,
                   fallback: pd.Series | None = None, half_life: float = HALF_LIFE,
-                  prior: float = PRIOR_MATCHES) -> pd.DataFrame:
+                  prior: float = PRIOR_MATCHES, centre: pd.DataFrame | None = None) -> pd.DataFrame:
     """attack / defence (neutral xG per match) per team, recency-weighted and shrunk.
 
+    Shrunk toward the league average, or toward `centre` (attack/defence per team id) when given.
     `fallback`: FPL strength_overall per team, used only for a team with no match yet.
     """
     m = matches.sort_values("kickoff_time", ascending=False).copy()
@@ -80,9 +90,13 @@ def team_strength(matches: pd.DataFrame, team_ids, league_xg: float, home: float
     m["wa"] = m.w * m.xga * venue     # and the xG it conceded was suppressed: multiply back
     g = m.groupby("team_id").agg(w=("w", "sum"), wf=("wf", "sum"), wa=("wa", "sum"), matches=("w", "size"))
     g = g.astype(float).reindex(pd.Index(list(team_ids), name="team_id")).fillna(0.0)
+    c_att = c_def = league_xg
+    if centre is not None:
+        c_att = centre["attack"].reindex(g.index).fillna(league_xg)
+        c_def = centre["defence"].reindex(g.index).fillna(league_xg)
     out = pd.DataFrame({
-        "attack": (g.wf + prior * league_xg) / (g.w + prior),
-        "defence": (g.wa + prior * league_xg) / (g.w + prior),
+        "attack": (g.wf + prior * c_att) / (g.w + prior),
+        "defence": (g.wa + prior * c_def) / (g.w + prior),
         "matches": g.matches.astype(int),
     })
     if fallback is not None and fallback.notna().any():
@@ -168,22 +182,81 @@ def to_records(fd: FixtureDifficulty | None) -> dict:
             "half_life": HALF_LIFE, "prior_matches": PRIOR_MATCHES, "teams": teams}
 
 
-def pre_match_strength(rows: pd.DataFrame, half_life: float = HALF_LIFE,
-                       prior: float = PRIOR_MATCHES) -> pd.DataFrame:
+@dataclass
+class SeasonStart:
+    """What a season starts from before its first match (indexed by this season's team ids)."""
+    centre: pd.DataFrame   # attack, defence per team id
+    league_xg: float
+    home_factor: float
+
+
+def previous_season(season: str) -> str | None:
+    """'2025-26' -> '2024-25'; None for anything else."""
+    try:
+        y = int(season[:4])
+    except ValueError:
+        return None
+    return f"{y - 1}-{str(y)[2:]}"
+
+
+def _team_codes(season: str) -> pd.Series | None:
+    path = RAW_DIR / season / "teams.csv"
+    return pd.read_csv(path).set_index("id")["code"] if path.exists() else None
+
+
+@lru_cache(maxsize=None)
+def season_start(season: str, carry: float = CARRY_OVER, carry_matches: float = CARRY_MATCHES,
+                 half_life: float = HALF_LIFE) -> SeasonStart | None:
+    """Last season's final strengths mapped onto this season's teams (by FPL team code).
+
+    Teams that stayed up: league + carry x (last strength - league). Promoted: the mean of the teams
+    they replaced. None when last season's data is missing (the season then starts at the average).
+    """
+    prev = previous_season(season)
+    if prev is None or not (RAW_DIR / prev / "merged_gw.csv").exists():
+        return None
+    codes, prev_codes = _team_codes(season), _team_codes(prev)
+    if codes is None or prev_codes is None:
+        return None
+    rows = load_season(prev)
+    matches = team_matches(rows[rows["total_points"].notna()])
+    if matches.empty:
+        return None
+    start = season_start(prev, carry, carry_matches, half_life)
+    league, home = float(matches.xg.mean()), home_factor(matches)
+    end = team_strength(matches, prev_codes.index, league, home, half_life=half_life,
+                        prior=carry_matches if start else PRIOR_MATCHES,
+                        centre=start.centre if start else None)
+    end = end.set_index(prev_codes.reindex(end.index).to_numpy())  # prev id -> code
+    gone = end.loc[~end.index.isin(codes.to_numpy())]               # relegated teams
+    by_code = end[["attack", "defence"]]
+    kept = league + carry * (by_code - league)
+    promoted = gone[["attack", "defence"]].mean() if len(gone) else pd.Series({"attack": league, "defence": league})
+    centre = pd.DataFrame([kept.loc[c] if c in kept.index else promoted for c in codes.to_numpy()],
+                          index=codes.index)
+    return SeasonStart(centre=centre[["attack", "defence"]].astype(float), league_xg=league, home_factor=home)
+
+
+def pre_match_strength(rows: pd.DataFrame, half_life: float = HALF_LIFE, prior: float = PRIOR_MATCHES,
+                       start: Callable[[str], SeasonStart | None] = season_start,
+                       carry_matches: float = CARRY_MATCHES) -> pd.DataFrame:
     """Venue-adjusted expected goals for every team in every fixture, from earlier matches only.
 
     rows: one row per player per fixture (season, fixture, team_id, opponent_team, was_home,
     kickoff_time, expected_goals, total_points). Unplayed rows (no total_points) are rated but never
-    used as history. Per season, like the Fixtures page: strengths shrink to the league average.
+    used as history. Within a season, strengths shrink toward where the team started: last season's
+    strength (`start`, see season_start), or the league average when that is unknown.
 
     For each fixture, with home factor h (x h at home, / h away) and league average L:
     - fx_xg_for = own attack x opponent defence / L x venue
     - fx_xg_against = opponent attack x own defence / L / venue
     - fx_cs_prob = exp(-fx_xg_against)
+    Until enough matches are played (MIN_MATCHES_FOR_HOME), h and L come from last season.
     Returns one row per (season, fixture, team_id).
     """
     out = []
     for season, srows in rows.groupby("season", sort=False):
+        s0 = start(season)
         played = srows[srows["total_points"].notna()]
         matches = team_matches(played)
         fx = (srows.groupby(["fixture", "team_id"])
@@ -193,9 +266,14 @@ def pre_match_strength(rows: pd.DataFrame, half_life: float = HALF_LIFE,
         teams = sorted(set(fx.team_id) | set(fx.opponent_team))
         for kick, at in fx.groupby("kickoff_time", sort=True):
             past = matches[matches.kickoff_time < kick]
-            league = float(past.xg.mean()) if len(past) else DEFAULT_LEAGUE_XG
-            home = home_factor(past)
-            s = team_strength(past, teams, league, home, half_life=half_life, prior=prior)
+            if s0 is not None and len(past) < MIN_MATCHES_FOR_HOME:
+                league, home = s0.league_xg, s0.home_factor
+            else:
+                league = float(past.xg.mean()) if len(past) else DEFAULT_LEAGUE_XG
+                home = home_factor(past)
+            s = team_strength(past, teams, league, home, half_life=half_life,
+                              prior=carry_matches if s0 is not None else prior,
+                              centre=s0.centre if s0 is not None else None)
             venue = np.where(at.was_home == 1, home, 1 / home)
             own, opp = s.reindex(at.team_id), s.reindex(at.opponent_team)
             xg_for = own.attack.to_numpy() * opp.defence.to_numpy() / league * venue

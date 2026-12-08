@@ -133,3 +133,43 @@ def test_venue_form_uses_same_venue_matches():
 def test_default_feature_set_has_no_venue_columns():
     feats = feature_columns(build_features(_toy()))
     assert not any(c.endswith("_venue") or c.startswith("fx_") for c in feats)
+
+
+def test_season_start_prior_shifts_early_fixtures():
+    from scout_iq.difficulty import SeasonStart, pre_match_strength
+    raw = _toy()
+    plain = pre_match_strength(raw).set_index(["fixture", "team_id"])
+    assert plain.loc[(100, 1), "fx_xg_for"] == pytest.approx(plain.loc[(100, 2), "fx_xg_against"])
+    # Team 1 ended last season strong in attack (2.0 xG), team 2 average (1.4).
+    centre = pd.DataFrame({"attack": [2.0, 1.4], "defence": [1.4, 1.4]}, index=[1, 2])
+    start = lambda season: SeasonStart(centre=centre, league_xg=1.4, home_factor=1.0)  # noqa: E731
+    seeded = pre_match_strength(raw, start=start).set_index(["fixture", "team_id"])
+    # First match, neutral venue: team 1's xG = 2.0 x 1.4 / 1.4.
+    assert seeded.loc[(100, 1), "fx_xg_for"] == pytest.approx(2.0)
+    assert seeded.loc[(100, 2), "fx_xg_against"] == pytest.approx(2.0)
+    assert seeded.loc[(100, 2), "fx_xg_for"] == pytest.approx(1.4)
+
+
+def test_season_start_from_previous_season_on_disk(tmp_path, monkeypatch):
+    from scout_iq import difficulty
+    raw_dir = tmp_path / "raw"
+    for season, ids in (("2024-25", (1, 2, 3)), ("2025-26", (1, 2, 4))):
+        d = raw_dir / season
+        d.mkdir(parents=True)
+        # Codes: 10, 20 stay; 30 (id 3 in 2024-25) is relegated, 40 (id 4 in 2025-26) is promoted.
+        pd.DataFrame({"id": ids, "code": [i * 10 for i in ids], "name": [f"T{i}" for i in ids],
+                      "short_name": [f"T{i}" for i in ids]}).to_csv(d / "teams.csv", index=False)
+    prev = _toy().assign(season="2024-25")
+    prev.loc[prev.team_id == 2, "team_id"] = 3  # team 3 played team 1 last season
+    prev.loc[prev.opponent_team == 2, "opponent_team"] = 3
+    (raw_dir / "2024-25" / "merged_gw.csv").touch()
+    monkeypatch.setattr(difficulty, "RAW_DIR", raw_dir)
+    monkeypatch.setattr(difficulty, "load_season", lambda s: prev)
+    s0 = difficulty.season_start("2025-26")
+    assert s0 is not None and list(s0.centre.index) == [1, 2, 4]
+    # Team 1 out-created team 3 last season, so it starts above the promoted team 4 (= relegated 3)
+    # and above team 2, which has no history (league average).
+    att = s0.centre["attack"]
+    assert att[1] > s0.league_xg > att[4]
+    assert att[2] == pytest.approx(s0.league_xg)
+    assert difficulty.previous_season("toy") is None
