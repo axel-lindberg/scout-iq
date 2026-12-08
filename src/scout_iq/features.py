@@ -36,6 +36,12 @@ PLAYER_STATS = {
 WINDOWS = (3, 5)
 
 POSITIONS = ["GK", "DEF", "MID", "FWD"]
+# Defensive contributions (DEFCON), scored from 2025-26: 2 points for reaching the threshold in a match
+# (DEF: clearances+blocks+interceptions+tackles >= 10; MID/FWD: the same plus recoveries >= 12).
+# Older seasons have no such columns, so these features are missing (NaN) there.
+DEFCON_COL = "defensive_contribution"
+DEFCON_THRESHOLD = {"DEF": 10, "MID": 12, "FWD": 12}
+DEFCON_FEATURES = ["dc_last3", "dc_last5", "dc_season", "dchit_last5", "dchit_season", "dc90_season"]
 VENUE_PRIOR = 3.0  # venue-split form is shrunk toward the team's all-venue form by this many matches
 
 def _rolling_past(g: pd.core.groupby.SeriesGroupBy, window: int) -> pd.Series:
@@ -58,6 +64,8 @@ def add_player_features(df: pd.DataFrame) -> pd.DataFrame:
         col = PLAYER_STATS[short]
         df[f"{short}_season"] = grouped[col].transform(lambda s: s.shift(1).expanding().mean())
 
+    df = _add_defcon_features(df)
+
     played60 = (df["minutes"] >= 60).astype(float)
     df["played60_rate5"] = played60.groupby([df["season"], df["element"]]).transform(
         lambda s: s.shift(1).rolling(5, min_periods=1).mean()
@@ -77,6 +85,27 @@ def add_player_features(df: pd.DataFrame) -> pd.DataFrame:
     df = df.merge(per_gw[["season", "element", "GW", "selected_prev"]], on=["season", "element", "GW"], how="left")
     df["log_selected_prev"] = np.log1p(df["selected_prev"].clip(lower=0))
     
+    return df
+
+
+def _add_defcon_features(df: pd.DataFrame) -> pd.DataFrame:
+    """Rolling DEFCON count, threshold hit rate and count per 90 minutes, from earlier matches only."""
+    if DEFCON_COL not in df.columns:
+        df[DEFCON_COL] = np.nan
+    dc = df[DEFCON_COL]
+    threshold = df["position"].map(DEFCON_THRESHOLD)  # NaN for goalkeepers: they never score DEFCON
+    df["dc_hit"] = (dc >= threshold).astype(float).where(dc.notna())
+    grouped = df.groupby(["season", "element"], sort=False)
+    for w in WINDOWS:
+        df[f"dc_last{w}"] = _rolling_past(grouped[DEFCON_COL], w)
+    df["dchit_last5"] = _rolling_past(grouped["dc_hit"], 5)
+    df["dc_season"] = grouped[DEFCON_COL].transform(lambda s: s.shift(1).expanding().mean())
+    df["dchit_season"] = grouped["dc_hit"].transform(lambda s: s.shift(1).expanding().mean())
+    # Per 90 minutes: how active he is when on the pitch, separate from how much he plays.
+    dc_sum = grouped[DEFCON_COL].transform(lambda s: s.shift(1).expanding().sum())
+    mins = df["minutes"].where(dc.notna())
+    min_sum = mins.groupby([df["season"], df["element"]]).transform(lambda s: s.shift(1).expanding().sum())
+    df["dc90_season"] = (90 * dc_sum / min_sum.where(min_sum > 0)).astype(float)
     return df
 
 
@@ -148,15 +177,24 @@ VENUE_FEATURES = {
 }
 
 
+DEFAULT_DEFCON = False
+# How the model handles DEFCON points: ignore them, DEFCON features in the one model, or SplitModel
+# (model.py): points without DEFCON + 2 x P(threshold) from a classifier on DEFCON seasons only.
+DEFCON_MODES = ("off", "features", "split")
+DEFAULT_DEFCON_MODE = "split"
+
+
 def feature_columns(df: pd.DataFrame, ownership: str = DEFAULT_OWNERSHIP,
-                    venue: str = DEFAULT_VENUE) -> list[str]:
+                    venue: str = DEFAULT_VENUE, defcon: bool = DEFAULT_DEFCON) -> list[str]:
     """Columns a model is allowed to use (all known before kickoff)."""
     cols = ["n_prev", "value", "was_home", *OWNERSHIP_FEATURES[ownership], "played60_rate5"]
     cols += [c for c in df.columns if any(c.startswith(f"{s}_last") for s in PLAYER_STATS)]
-    cols += [c for c in df.columns if c.endswith("_season")]
+    cols += [c for c in df.columns if c.endswith("_season") and c not in DEFCON_FEATURES]
     cols += [c for c in df.columns if c.startswith(("team_gf_", "team_ga_", "team_xg_", "team_xgc_",
                                                     "opp_gf_", "opp_ga_", "opp_xg_", "opp_xgc_"))
              and c.endswith("_last5")]
     cols += VENUE_FEATURES[venue]
+    if defcon:
+        cols += DEFCON_FEATURES
     cols += [f"pos_{p}" for p in POSITIONS]
     return list(dict.fromkeys(cols))

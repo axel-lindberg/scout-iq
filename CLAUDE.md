@@ -11,16 +11,20 @@ An FPL (Fantasy Premier League) scout. A LightGBM model predicts each player's e
 upcoming gameweeks; an OpenAI tool-calling agent answers questions ("who should I captain?") from
 those predictions and official injury news; a FastAPI backend serves a React + TypeScript app.
 
-Headline result (2025-26, walk-forward: retrained before every gameweek, players in contention,
-model without ownership, with venue-adjusted fixture strength; source `results/day2_scores.csv`, `results/day2_picks.csv`):
+Headline result (walk-forward: retrained before every gameweek, players in contention; model without
+ownership, venue-adjusted fixture strength, DEFCON split model; sources `results/day2_*.csv` and
+`results/experiments/test2627_split/`):
 
-| method | MAE | RMSE | captain pts/GW | top-11 avg pts | Spearman |
-|---|--:|--:|--:|--:|--:|
-| LightGBM | 1.876 | 2.740 | 6.62 | 4.74 | 0.452 |
-| season average to date (best baseline) | 1.994 | 2.895 | 6.22 | 4.53 | 0.376 |
+| season | method | MAE | RMSE | captain pts/GW | top-11 avg pts | Spearman |
+|---|---|--:|--:|--:|--:|--:|
+| 2025-26 | LightGBM | 1.903 | 2.733 | 6.30 | 4.88 | 0.455 |
+| 2025-26 | season average to date (best baseline) | 1.994 | 2.895 | 6.22 | 4.53 | 0.376 |
+| 2026-27 (GW1-13) | LightGBM | 1.884 | 2.711 | 7.31 | 4.69 | 0.461 |
+| 2026-27 (GW1-13) | season average to date | 2.055 | 2.997 | 3.54 | 4.09 | 0.388 |
 
-5.9% lower MAE than the best baseline. Hyperparameters and feature-set variants are chosen on
-2024-25 only (`day2_grid.csv`).
+RMSE vs baseline on 2025-26: -0.162 [-0.228, -0.116] (gameweek bootstrap, `day2_ci.csv`).
+Hyperparameters are chosen on 2024-25 (`day2_grid.csv`). The DEFCON choice was made on 2025-26
+(no DEFCON data earlier), so 2025-26 is its validation season and 2026-27 its test.
 
 ## Architecture
 
@@ -37,8 +41,13 @@ My team: FPL entry endpoints (`fpl_api.fetch_entry_team`) or 15 hand-picked ids 
   loads a manager's squad from the public entry endpoints and estimates free transfers.
 - `features.py`: leakage-safe rolling features; `feature_columns()` is the whitelist the model sees.
   `venue=`: `strength` (default, `fx_*`), `split` (season xG at this venue), `both`, `none`.
-- `evaluate.py`: baselines, MAE/RMSE, "players in contention" mask.
+  DEFCON features (`dc_*`, `dchit_*`, `dc90_season`; NaN before 2025-26) only with `defcon=True`.
+- `evaluate.py`: baselines, MAE/RMSE, "players in contention" mask, `gw_bootstrap` (paired 95%
+  interval over gameweeks), `permutation_importance` (RMSE and MAE increase, any predict function).
 - `model.py`: LightGBM fit, grid search with early stopping (on l2), walk-forward evaluation.
+  `SplitModel` (default): regressor on points minus DEFCON points (same target in every season) +
+  2 x P(DEFCON threshold) from a binary LightGBM trained on 2025+ outfield rows; saved as
+  `models/lgbm.txt` + `models/lgbm_defcon.txt`, loaded by `upcoming._model()` from `lgbm_meta.json`.
 - `fpl_metrics.py`: captain / top-11 pick quality and rank correlation.
 - `upcoming.py`: predictions for the next `HORIZON` (5) gameweeks: "not yet played" rows + the normal
   pipeline, built per slot (a team plays at most once per slot) so every future fixture uses form as
@@ -91,6 +100,9 @@ python scripts/build_dataset.py      # -> data/processed/features.parquet (evalu
 python scripts/train_evaluate.py     # tune, walk-forward, save model -> results/day2_*, models/
 python scripts/train_evaluate.py --experiment NAME   # writes results/experiments/NAME/, model untouched
 python scripts/train_evaluate.py --venue none --experiment NAME   # feature-set variants (--ownership too)
+python scripts/train_evaluate.py --defcon off --experiment NAME   # DEFCON: off | features | split (default)
+python scripts/train_evaluate.py --test-season 2026-27 --seed 1 --experiment NAME   # held-out season, seed noise
+python scripts/compare_runs.py results/experiments/A results/experiments/B   # A - B with 95% interval
 python scripts/serve.py              # API (+ built app) on :8000; reads data once at startup
 cd frontend && npm run dev           # dev UI on :5173, proxies /api to :8000
 pytest -q                            # backend tests, no network or API key
@@ -104,6 +116,7 @@ cd frontend && npm run gen:api       # after changing an API response model
   rolling/expanding window, group by player and season. The model only sees `feature_columns()`.
   The perturbation test in `tests/test_features.py` must keep passing; extend it for new features.
 - Never evaluate on data used for tuning: hyperparameters come from 2024-25, the test season is 2025-26.
+  Choices that need DEFCON data (2025-26 on) are made on 2025-26 and tested on 2026-27.
 - Past-season evaluation results in `results/` must stay unchanged unless a change is intended and
   explained in the PR and in the decisions log below.
 - FPL's own `xP` is never a feature (it was sometimes recorded after the deadline).
@@ -124,13 +137,6 @@ cd frontend && npm run gen:api       # after changing an API response model
 - Frontend: TanStack Query for every call, Tailwind tokens from `styles.css`, accessible markup.
 - Shirts are FPL's Premier League-licensed images, hotlinked by team `code` (not id) via
   `lib/shirts.ts`; never commit them, and swap in own SVGs there before hosting publicly.
-
-## How Axel works
-
-Axel is a KTH student learning this project well enough to explain it in interviews. After each
-feature, teach it in short lessons: plain words, a tiny worked example, how it maps to the code,
-likely interview questions, then 2-4 check questions; give feedback on the answers. Axel implements
-some experiments himself, so leave those as next steps instead of doing them.
 
 ## Current status
 
@@ -157,12 +163,14 @@ some experiments himself, so leave those as next steps instead of doing them.
 
 ## Next steps
 
-- **Axel's experiment:** horizon accuracy. How does MAE grow when predicting 1, 2, 3+ gameweeks
-  ahead with form frozen at the cutoff (walk-forward, cutoff = kickoff of GW g, predict g+k)? Not
-  implemented on purpose; `upcoming_features()` is the piece to reuse.
-
-- Confidence intervals for model vs baselines (gameweek bootstrap) and several random seeds; an
-  agent evaluation set (questions with expected tools and facts), traced in LangSmith.
+- Horizon accuracy: how MAE grows when predicting 1, 2, 3+ gameweeks ahead with form frozen at the
+  cutoff (walk-forward, cutoff = kickoff of GW g, predict g+k); `upcoming_features()` is the piece to reuse.
+- Goalkeepers are under-predicted by ~0.5 pts/match on 2026-27 (~0.14 on 2025-26), with or without
+  DEFCON: look at saves / clean-sheet features or a GK-specific term.
+- Tune the DEFCON classifier separately (it reuses the regressor's tree settings), e.g. on 2025-26.
+- Small feature ideas: `mins_last1`/`start_last1`, days since last match, per-90
+  rates for xG/xA/BPS, recency weights for older seasons. Decide with `compare_runs.py` on 2025-26.
+- An agent evaluation set (questions with expected tools and facts), traced in LangSmith.
 - Transfer suggestions from a later GW's point of view (analysis with a start gameweek in `team.py`).
 - Bench value / auto-subs in the team objective (bench points count 0 now), and a "roll the
   transfer" option valued explicitly.
@@ -199,3 +207,12 @@ some experiments himself, so leave those as next steps instead of doing them.
   2024-25), chosen on 2024-25 (RMSE 2.603 -> 2.595; split 2.599). Test is a tie (MAE 1.877 -> 1.876,
   captain 6.97 -> 6.62, CIs include 0). A buggy version once won on test and was briefly picked by
   looking at it: choose on validation only. Runs in `results/experiments/venue_*`.
+- 2026-12-08: DEFCON (2 pts, from 2025-26) as a split model: points without DEFCON + 2 x P(threshold).
+  Chosen on 2025-26, the first season with DEFCON data, since 2024-25 can't judge it. RMSE -0.0069
+  [-0.0110, -0.0034] vs no DEFCON (seed 1, grid included: -0.0051); DEFCON as plain features only
+  -0.0035. Seed noise ~0.0006. Test 2026-27: RMSE -0.0027 [-0.0088, +0.0029] (a tie) and defender bias
+  +0.27 -> +0.08 pts/match on both seasons. MAE rises ~0.027 (a 0-or-2 bonus moves the mean from the
+  median); picked on RMSE because FPL needs the mean. Until 2000 DEFCON rows exist (early 2025-26) the
+  regressor keeps DEFCON in its target. 2025-26 headline: MAE 1.876 -> 1.903, RMSE 2.740 -> 2.733.
+  Feature importance is now RMSE-first, measured on the test season's second half (DEFCON features
+  lower MAE when shuffled, for the same mean-vs-median reason).

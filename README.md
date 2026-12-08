@@ -6,16 +6,18 @@
 
 ## Results
 
-Tested **walk-forward on the 2025-26 season**: before each gameweek the model is retrained on every earlier match and then predicts that gameweek, as it would be used live. Hyperparameters were tuned on 2024-25 only.
+Evaluated **walk-forward**: before each gameweek the model is retrained on every earlier match and then predicts that gameweek, as it would be used live. Hyperparameters were tuned on 2024-25 only. 2025-26 is the main evaluation season, but it was also used to choose how to model defensive-contribution points, which only exist from 2025-26. So the current season, 2026-27, on which nothing was chosen, is the untouched test.
 
-| 2025-26, players in contention | MAE | RMSE | Captain pick, avg pts | Top-11 picks, avg pts | Rank correlation |
+| Players in contention | MAE | RMSE | Captain pick, avg pts | Top-11 picks, avg pts | Rank correlation |
 |:--|--:|--:|--:|--:|--:|
-| **LightGBM** | **1.876** | **2.740** | **6.62** | 4.74 | **0.452** |
+| **LightGBM**, 2025-26 | **1.903** | **2.733** | **6.30** | **4.88** | **0.455** |
 | season average to date (best baseline) | 1.994 | 2.895 | 6.22 | 4.53 | 0.376 |
 | form: mean of last 5 | 2.084 | 3.003 | 4.81 | 4.19 | 0.365 |
+| **LightGBM**, 2026-27 GW1-13 | **1.884** | **2.711** | **7.31** | **4.69** | **0.461** |
+| season average to date | 2.055 | 2.997 | 3.54 | 4.09 | 0.388 |
 
-- **5.9% lower error** than the best baseline, and lower in almost every gameweek.
-- **Better picks:** the model's captain scores about 0.4 points more per gameweek. That comes from only 38 picks, so it is noisy.
+- **Lower error than the best baseline** in almost every gameweek: RMSE 0.16 lower on 2025-26, with a 95% interval of [0.12, 0.23] from resampling gameweeks.
+- **Better picks:** top-11 picks score 0.35 points more per player per gameweek. Captain picks are too few (38 a season) to tell apart.
 - **What matters most:** minutes over the last 3 matches (does he start?), then season and recent points.
 
 <p>
@@ -45,7 +47,7 @@ flowchart LR
 
 - **Data:** past seasons from [vaastav/Fantasy-Premier-League](https://github.com/vaastav/Fantasy-Premier-League), the current season from the official FPL API, written in the same format. About 94,000 player-match rows.
 - **Features:** 52 rolling stats (form, minutes, xG, xA, BPS, price, home/away, team and opponent strength), plus 3 for each match's expected goals for and against and clean-sheet chance: own attack x opponent defence, adjusted for home or away, starting the season from last season's strengths. Each one uses **earlier matches only**, and a test checks that changing a match's points never changes that match's features.
-- **Model:** LightGBM with squared error, so it predicts the **mean** (expected points), which is what ranking and captaincy need. Later gameweeks reuse today's form with the new opponent, and everything is scaled by FPL's chance of playing.
+- **Model:** LightGBM with squared error, so it predicts the **mean** (expected points), which is what ranking and captaincy need. Since 2025-26, FPL gives 2 points for defensive contributions (DEFCON); older seasons have none. So one model predicts points without DEFCON, the same target in every season, and a classifier trained on DEFCON seasons adds 2 x the chance of reaching the threshold. Later gameweeks reuse today's form with the new opponent, and everything is scaled by FPL's chance of playing.
 - **Agent:** `gpt-4o-mini` with tool calling. Its tools get predictions, compare players, search injury news (**RAG** with OpenAI embeddings) and analyse your team. Every claim must come from a tool result.
 - **My team:** load a team by ID (public data, never a password) or pick 15 players by hand. `team.py` finds the best XI and captain, then scores every legal transfer exactly over five gameweeks (about 0.4 s). This is code, not the LLM, so the rules always hold and the answer can be tested.
 - **Planner:** plan transfers, subs and the captain on the pitch for each of the next five gameweeks. Each gameweek is scored against the best possible team for that week.
@@ -63,12 +65,13 @@ flowchart LR
 
 - **Early stopping on the wrong metric.** Training minimised squared error but stopped on MAE, which rewards the median, so it stopped after 18 trees. Stopping on the training loss gave 124 trees and a better model on every metric.
 - **A leak in the data.** FPL's own `xP` looked very accurate, but it was sometimes recorded after the deadline. It is never used as a feature.
+- **A rule change hidden in the training data.** DEFCON points made up 8% of all 2025-26 points, and defenders were under-predicted by 0.27 points a match. Adding DEFCON stats as features barely helped, because most training rows come from seasons without the rule. Splitting the target into points without DEFCON + DEFCON chance cut the bias to 0.08 on both seasons. MAE rose slightly, as expected when predicting a mean instead of a median.
 - **Ownership looked important but added nothing.** It was the #3 feature, yet retraining with and without it changed MAE by under 0.006. Minutes already carry the same signal, so it was dropped ([experiment](results/experiments/)).
 - **The agent picked the wrong player.** "Salah" matched "Salia". Names now match exact words first and report ambiguous or missing names instead of guessing.
 
 ## Limitations and next steps
 
-- Only one test season, and no confidence intervals yet for model vs baseline.
+- Two test seasons, one of them partial; gains between model variants are often inside the noise.
 - Accuracy 2-5 gameweeks ahead isn't measured yet.
 - Player history resets each season, so early-season predictions are weaker.
 - My team ignores bench points, and selling prices aren't public.

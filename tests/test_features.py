@@ -11,7 +11,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from scout_iq.features import build_features, feature_columns  # noqa: E402
+from scout_iq.features import DEFCON_FEATURES, build_features, feature_columns  # noqa: E402
 
 
 def _toy() -> pd.DataFrame:
@@ -177,3 +177,36 @@ def test_season_start_from_previous_season_on_disk(tmp_path, monkeypatch):
     assert att[1] - 1 == pytest.approx(0.5 * (full[1] - 1))  # stayed up: half-way to average
     assert att[4] - 1 == pytest.approx(0.5 * (full[4] - 1))  # promoted: pulled the same way
     assert difficulty.previous_season("toy") is None
+
+
+def _toy_defcon() -> pd.DataFrame:
+    raw = _toy()
+    raw["position"] = np.where(raw.element == 1, "DEF", "MID")
+    # Player 1 (DEF, threshold 10): 12, 4, 20. Player 2 (MID, threshold 12): 11, 12, 0.
+    raw["defensive_contribution"] = [12, 11, 4, 12, 20, 0]
+    return raw
+
+
+def test_defcon_features_use_only_past_fixtures():
+    df = build_features(_toy_defcon()).set_index(["element", "fixture"])
+    p1 = df.loc[(1, 102)]
+    assert p1.dc_last3 == pytest.approx(8.0)       # (12 + 4) / 2
+    assert p1.dchit_last5 == pytest.approx(0.5)    # 12 >= 10 hit, 4 missed
+    assert p1.dc90_season == pytest.approx(8.0)    # 16 over 180 minutes, per 90
+    p2 = df.loc[(2, 102)]
+    assert p2.dchit_season == pytest.approx(0.5)   # MID: 11 misses the 12 threshold, 12 hits
+    assert pd.isna(df.loc[(1, 100), "dc_last3"])   # no earlier match
+
+    raw = _toy_defcon()
+    raw.loc[raw.fixture == 102, "defensive_contribution"] = 99
+    a, b = build_features(_toy_defcon()), build_features(raw)
+    feats = feature_columns(a, defcon=True)
+    assert set(DEFCON_FEATURES) <= set(feats)
+    assert np.allclose(a[a.fixture == 102][feats].to_numpy(float), b[b.fixture == 102][feats].to_numpy(float),
+                       equal_nan=True)
+
+
+def test_defcon_missing_in_old_seasons_and_off_by_default():
+    df = build_features(_toy())  # no defensive_contribution column, like 2023-24 and 2024-25
+    assert df[DEFCON_FEATURES].isna().all().all()
+    assert not set(DEFCON_FEATURES) & set(feature_columns(df))

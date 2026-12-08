@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -17,22 +18,23 @@ import matplotlib  # noqa: E402
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import pandas as pd  # noqa: E402
-from sklearn.inspection import permutation_importance  # noqa: E402
 
 from scout_iq.data import ROOT  # noqa: E402
 from scout_iq.evaluate import (  # noqa: E402
-    baseline_form5, baseline_season_avg, per_gameweek_mae, relevant_mask, score_table,
+    baseline_form5, baseline_season_avg, gw_bootstrap, per_gameweek_mae, permutation_importance, relevant_mask,
+    score_table,
 )
 from scout_iq.features import (  # noqa: E402
-    DEFAULT_OWNERSHIP, DEFAULT_VENUE, OWNERSHIP_FEATURES, TARGET, VENUE_FEATURES, feature_columns,
+    DEFAULT_DEFCON_MODE, DEFAULT_OWNERSHIP, DEFAULT_VENUE, DEFCON_MODES, OWNERSHIP_FEATURES, TARGET,
+    VENUE_FEATURES, feature_columns,
 )
 from scout_iq.fpl_metrics import per_player_gw, pick_quality  # noqa: E402
-from scout_iq.model import fit, select_params, walk_forward  # noqa: E402
+from scout_iq.model import fit, fit_split, select_params, walk_forward  # noqa: E402
 
 FEATURES = ROOT / "data" / "processed" / "features.parquet"
 RESULTS = ROOT / "results"
 MODELS = ROOT / "models"
-TRAIN_S, VALID_S, TEST_S = "2023-24", "2024-25", "2025-26"
+TRAIN_S, VALID_S, DEFAULT_TEST_S = "2023-24", "2024-25", "2025-26"
 
 
 def main() -> None:
@@ -40,29 +42,50 @@ def main() -> None:
     ap.add_argument("--ownership", choices=sorted(OWNERSHIP_FEATURES), default=DEFAULT_OWNERSHIP)
     ap.add_argument("--venue", choices=sorted(VENUE_FEATURES), default=DEFAULT_VENUE,
                     help="home/away features: fixture strength (fx_*), venue-split form, both or none")
+    ap.add_argument("--defcon", choices=DEFCON_MODES, default=DEFAULT_DEFCON_MODE,
+                    help="defensive contributions (data from 2025-26): ignore, as features, or a split "
+                         "model (points without DEFCON + 2 x P(threshold))")
+    ap.add_argument("--test-season", default=DEFAULT_TEST_S,
+                    help="walk-forward season (2026-27 = the held-out current season, experiments only)")
+    ap.add_argument("--seed", type=int, default=0,
+                    help="LightGBM seed for the grid search and every fit (to measure seed noise)")
     ap.add_argument("--experiment", metavar="NAME",
                     help="write to results/experiments/NAME/ and don't save the deployed model")
     args = ap.parse_args()
+    if not args.experiment and (args.test_season != DEFAULT_TEST_S or args.seed != 0):
+        ap.error("--test-season and --seed are for experiments: add --experiment NAME")
+    TEST_S = args.test_season
     
     out_dir = RESULTS / "experiments" / args.experiment if args.experiment else RESULTS
     out_dir.mkdir(parents=True, exist_ok=True)
     MODELS.mkdir(exist_ok=True)
     
     df = pd.read_parquet(FEATURES)
-    feats = feature_columns(df, ownership=args.ownership, venue=args.venue)
-    print(f"Ownership: {args.ownership}, venue: {args.venue} ({len(feats)} features) -> {out_dir.relative_to(ROOT)}")
+    feats = feature_columns(df, ownership=args.ownership, venue=args.venue, defcon=args.defcon == "features")
+    dc_feats = (feature_columns(df, ownership=args.ownership, venue=args.venue, defcon=True)
+                if args.defcon == "split" else None)
+
+    def train(rows: pd.DataFrame):
+        """-> (predict function on whole rows, fitted model)."""
+        if dc_feats is not None:
+            m = fit_split(rows, feats, dc_feats, params, n_est, seed=args.seed)
+            return m.predict, m
+        m = fit(rows, feats, params, n_est, seed=args.seed)
+        return (lambda X: m.predict(X[feats])), m
+    print(f"Ownership: {args.ownership}, venue: {args.venue}, defcon: {args.defcon}, test: {TEST_S}, "
+          f"seed: {args.seed} ({len(feats)} features) -> {out_dir.relative_to(ROOT)}")
     # RESULTS.mkdir(exist_ok=True)
     # MODELS.mkdir(exist_ok=True)
 
     # 1. Hyperparameters: train on 2023-24, validate on 2024-25. The test season is not touched.
     print(f"1/4 Selecting hyperparameters (train {TRAIN_S}, validate {VALID_S})")
-    params, n_est, grid = select_params(df[df.season == TRAIN_S], df[df.season == VALID_S], feats)
+    params, n_est, grid = select_params(df[df.season == TRAIN_S], df[df.season == VALID_S], feats, seed=args.seed)
     grid.to_csv(out_dir / "day2_grid.csv", index=False)
     print(grid.head(5).round(4).to_string(index=False))
 
     # 2. Walk-forward on the test season.
     print(f"2/4 Walk-forward evaluation on {TEST_S}")
-    pred = walk_forward(df, TEST_S, feats, params, n_est)
+    pred = walk_forward(df, TEST_S, feats, params, n_est, seed=args.seed, defcon_features=dc_feats)
     test = df[df.season == TEST_S]
     preds = {
         "LightGBM": pred.loc[test.index],
@@ -71,8 +94,9 @@ def main() -> None:
     }
     table = score_table(test, preds)
     table.to_csv(out_dir / "day2_scores.csv", index=False)
-    out = test[["season", "GW", "element", "name", "team_name", "position", TARGET]].copy()
+    out = test[["season", "GW", "fixture", "element", "name", "team_name", "position", TARGET]].copy()
     out["pred_lgbm"] = pred.loc[test.index]
+    out["in_contention"] = relevant_mask(test)  # for scripts/compare_runs.py
     pred_dir = out_dir if args.experiment else ROOT / "data" / "processed"
     out.to_parquet(pred_dir / f"predictions_{TEST_S}.parquet", index=False)
     # out.to_parquet(ROOT / "data" / "processed" / f"predictions_{TEST_S}.parquet", index=False)
@@ -81,26 +105,43 @@ def main() -> None:
     pgw = per_player_gw(test, preds)
     picks = pick_quality(pgw, list(preds))
     picks.to_csv(out_dir / "day2_picks.csv", index=False)
+    ci = gw_bootstrap(test, preds["LightGBM"], preds["season average to date"])
+    ci.to_csv(out_dir / "day2_ci.csv", index=False)
 
-    # 4. Feature importance: permutation importance on the test season with a model that never saw it.
+    # 4. Feature importance: permutation importance on the second half of the test season, with a
+    # model trained on everything before it. The first half is in training so that features which
+    # only exist from 2025-26 (DEFCON) are learned and get measured.
     print("3/4 Feature importance")
-    pre_test = df[df.season < TEST_S]  # only seasons before the test season
-    model_pre = fit(pre_test, feats, params, n_est)
-    rel = test[relevant_mask(test)].sample(n=min(15000, int(relevant_mask(test).sum())), random_state=0)
-    perm = permutation_importance(model_pre, rel[feats], rel[TARGET], scoring="neg_mean_absolute_error",
-                                  n_repeats=3, random_state=0, n_jobs=-1)
-    imp = (pd.DataFrame({"feature": feats, "MAE_increase": perm.importances_mean})
-           .sort_values("MAE_increase", ascending=False))
+    gws = sorted(test.GW.unique())
+    mid_gw = gws[len(gws) // 2]
+    predict_pre, _ = train(df[df.kickoff_time < test.loc[test.GW == mid_gw, "kickoff_time"].min()])
+    later = test[(test.GW >= mid_gw) & relevant_mask(test)]
+    rel = later.sample(n=min(15000, len(later)), random_state=0)
+    imp = permutation_importance(predict_pre, rel, rel[TARGET], dc_feats or feats)
     imp.to_csv(out_dir / "day2_feature_importance.csv", index=False)
 
     # Final model on all seasons, for predictions in the agent.
     if not args.experiment:
         print("4/4 Training final model on all seasons")
-        final = fit(df, feats, params, n_est)
-        final.booster_.save_model(str(MODELS / "lgbm.txt"))
-        (MODELS / "lgbm_meta.json").write_text(json.dumps(
-            {"features": feats, "params": {k: v for k, v in params.items() if k != "n_jobs"},
+        _, final = train(df)
+        main_model = final.main if dc_feats is not None else final
+        has_defcon = dc_feats is not None and final.defcon is not None
+        # Write every file under a temporary name first, then swap them in: a crash halfway leaves the
+        # old model complete instead of a meta file pointing at a missing DEFCON model.
+        tmp = {name: MODELS / f"{name}.tmp" for name in ("lgbm.txt", "lgbm_defcon.txt", "lgbm_meta.json")}
+        main_model.booster_.save_model(str(tmp["lgbm.txt"]))
+        if has_defcon:
+            final.defcon.booster_.save_model(str(tmp["lgbm_defcon.txt"]))
+        tmp["lgbm_meta.json"].write_text(json.dumps(
+            {"features": feats, "defcon_features": dc_feats if has_defcon else None,
+             "params": {k: v for k, v in params.items() if k != "n_jobs"},
              "n_estimators": n_est, "trained_on": sorted(df.season.unique().tolist())}, indent=2))
+        os.replace(tmp["lgbm.txt"], MODELS / "lgbm.txt")
+        if has_defcon:
+            os.replace(tmp["lgbm_defcon.txt"], MODELS / "lgbm_defcon.txt")
+        os.replace(tmp["lgbm_meta.json"], MODELS / "lgbm_meta.json")
+        if not has_defcon:  # only after the new meta (without DEFCON) is in place
+            (MODELS / "lgbm_defcon.txt").unlink(missing_ok=True)
     else:
         print("4/4 Skipped final model (experiment run)")
 
@@ -117,8 +158,8 @@ def main() -> None:
 
     top = imp.head(15).iloc[::-1]
     fig, ax = plt.subplots(figsize=(7, 5))
-    ax.barh(top.feature, top.MAE_increase, color="#1f5fbf")
-    ax.set(title="Permutation importance (MAE increase when shuffled)", xlabel="MAE increase (points)")
+    ax.barh(top.feature, top.RMSE_increase, color="#1f5fbf")
+    ax.set(title="Permutation importance (RMSE increase when shuffled)", xlabel="RMSE increase (points)")
     ax.grid(alpha=0.3, axis="x")
     fig.tight_layout()
     fig.savefig(out_dir / "day2_feature_importance.png", dpi=140)
@@ -130,7 +171,8 @@ def main() -> None:
     gain = 100 * (base - rel_t.loc["LightGBM", "MAE"]) / base
     best_row = grid.iloc[0]
     md = [
-        f"# Day 2: LightGBM vs baselines (ownership: {args.ownership}, venue: {args.venue})",
+        f"# Day 2: LightGBM vs baselines (ownership: {args.ownership}, venue: {args.venue}, "
+        f"defcon: {args.defcon}, test: {TEST_S}, seed: {args.seed})",
         "",
         f"Walk-forward on {TEST_S}: for every gameweek the model is retrained on all fixtures that",
         "kicked off before it, then predicts that gameweek. Hyperparameters were chosen on",
@@ -146,6 +188,13 @@ def main() -> None:
         "",
         all_t.round(3).to_markdown(),
         "",
+        "## LightGBM minus season average, 95% interval",
+        "",
+        "Paired bootstrap over gameweeks (2000 resamples, players in contention). Negative = LightGBM",
+        "has the lower error; `p_a_better` is the share of resamples where it does.",
+        "",
+        ci.round(3).to_markdown(index=False),
+        "",
         "## Picks (one row per player per gameweek, players in contention)",
         "",
         "`captain_pts_per_GW`: average actual points of each method's #1 pick. `top11_avg_pts`: average",
@@ -158,8 +207,8 @@ def main() -> None:
         "",
         "## Feature importance",
         "",
-        "Permutation importance on the test season: how much MAE gets worse when one feature is",
-        "shuffled. Measured with a model trained only on earlier seasons.",
+        "Permutation importance: how much RMSE (and MAE) gets worse when one feature is shuffled, on the second",
+        f"half of {TEST_S} (from GW{mid_gw}), with a model trained on every match before it.",
         "",
         imp.head(15).round(4).to_markdown(index=False),
         "",
