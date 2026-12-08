@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -20,7 +21,7 @@ import pandas as pd  # noqa: E402
 
 from scout_iq.data import ROOT  # noqa: E402
 from scout_iq.evaluate import (  # noqa: E402
-    baseline_form5, baseline_season_avg, gw_bootstrap, per_gameweek_mae, permutation_mae, relevant_mask,
+    baseline_form5, baseline_season_avg, gw_bootstrap, per_gameweek_mae, permutation_importance, relevant_mask,
     score_table,
 )
 from scout_iq.features import (  # noqa: E402
@@ -46,7 +47,8 @@ def main() -> None:
                          "model (points without DEFCON + 2 x P(threshold))")
     ap.add_argument("--test-season", default=DEFAULT_TEST_S,
                     help="walk-forward season (2026-27 = the held-out current season, experiments only)")
-    ap.add_argument("--seed", type=int, default=0, help="LightGBM seed (to measure seed noise)")
+    ap.add_argument("--seed", type=int, default=0,
+                    help="LightGBM seed for the grid search and every fit (to measure seed noise)")
     ap.add_argument("--experiment", metavar="NAME",
                     help="write to results/experiments/NAME/ and don't save the deployed model")
     args = ap.parse_args()
@@ -77,7 +79,7 @@ def main() -> None:
 
     # 1. Hyperparameters: train on 2023-24, validate on 2024-25. The test season is not touched.
     print(f"1/4 Selecting hyperparameters (train {TRAIN_S}, validate {VALID_S})")
-    params, n_est, grid = select_params(df[df.season == TRAIN_S], df[df.season == VALID_S], feats)
+    params, n_est, grid = select_params(df[df.season == TRAIN_S], df[df.season == VALID_S], feats, seed=args.seed)
     grid.to_csv(out_dir / "day2_grid.csv", index=False)
     print(grid.head(5).round(4).to_string(index=False))
 
@@ -106,28 +108,40 @@ def main() -> None:
     ci = gw_bootstrap(test, preds["LightGBM"], preds["season average to date"])
     ci.to_csv(out_dir / "day2_ci.csv", index=False)
 
-    # 4. Feature importance: permutation importance on the test season with a model that never saw it.
+    # 4. Feature importance: permutation importance on the second half of the test season, with a
+    # model trained on everything before it. The first half is in training so that features which
+    # only exist from 2025-26 (DEFCON) are learned and get measured.
     print("3/4 Feature importance")
-    pre_test = df[df.season < TEST_S]  # only seasons before the test season
-    predict_pre, _ = train(pre_test)
-    rel = test[relevant_mask(test)].sample(n=min(15000, int(relevant_mask(test).sum())), random_state=0)
-    imp = permutation_mae(predict_pre, rel, rel[TARGET], dc_feats or feats)
+    gws = sorted(test.GW.unique())
+    mid_gw = gws[len(gws) // 2]
+    predict_pre, _ = train(df[df.kickoff_time < test.loc[test.GW == mid_gw, "kickoff_time"].min()])
+    later = test[(test.GW >= mid_gw) & relevant_mask(test)]
+    rel = later.sample(n=min(15000, len(later)), random_state=0)
+    imp = permutation_importance(predict_pre, rel, rel[TARGET], dc_feats or feats)
     imp.to_csv(out_dir / "day2_feature_importance.csv", index=False)
 
     # Final model on all seasons, for predictions in the agent.
     if not args.experiment:
         print("4/4 Training final model on all seasons")
         _, final = train(df)
-        main = final.main if dc_feats is not None else final
-        main.booster_.save_model(str(MODELS / "lgbm.txt"))
-        defcon_path = MODELS / "lgbm_defcon.txt"
-        defcon_path.unlink(missing_ok=True)
-        if dc_feats is not None and final.defcon is not None:
-            final.defcon.booster_.save_model(str(defcon_path))
-        (MODELS / "lgbm_meta.json").write_text(json.dumps(
-            {"features": feats, "defcon_features": dc_feats if dc_feats is not None and final.defcon else None,
+        main_model = final.main if dc_feats is not None else final
+        has_defcon = dc_feats is not None and final.defcon is not None
+        # Write every file under a temporary name first, then swap them in: a crash halfway leaves the
+        # old model complete instead of a meta file pointing at a missing DEFCON model.
+        tmp = {name: MODELS / f"{name}.tmp" for name in ("lgbm.txt", "lgbm_defcon.txt", "lgbm_meta.json")}
+        main_model.booster_.save_model(str(tmp["lgbm.txt"]))
+        if has_defcon:
+            final.defcon.booster_.save_model(str(tmp["lgbm_defcon.txt"]))
+        tmp["lgbm_meta.json"].write_text(json.dumps(
+            {"features": feats, "defcon_features": dc_feats if has_defcon else None,
              "params": {k: v for k, v in params.items() if k != "n_jobs"},
              "n_estimators": n_est, "trained_on": sorted(df.season.unique().tolist())}, indent=2))
+        os.replace(tmp["lgbm.txt"], MODELS / "lgbm.txt")
+        if has_defcon:
+            os.replace(tmp["lgbm_defcon.txt"], MODELS / "lgbm_defcon.txt")
+        os.replace(tmp["lgbm_meta.json"], MODELS / "lgbm_meta.json")
+        if not has_defcon:  # only after the new meta (without DEFCON) is in place
+            (MODELS / "lgbm_defcon.txt").unlink(missing_ok=True)
     else:
         print("4/4 Skipped final model (experiment run)")
 
@@ -144,8 +158,8 @@ def main() -> None:
 
     top = imp.head(15).iloc[::-1]
     fig, ax = plt.subplots(figsize=(7, 5))
-    ax.barh(top.feature, top.MAE_increase, color="#1f5fbf")
-    ax.set(title="Permutation importance (MAE increase when shuffled)", xlabel="MAE increase (points)")
+    ax.barh(top.feature, top.RMSE_increase, color="#1f5fbf")
+    ax.set(title="Permutation importance (RMSE increase when shuffled)", xlabel="RMSE increase (points)")
     ax.grid(alpha=0.3, axis="x")
     fig.tight_layout()
     fig.savefig(out_dir / "day2_feature_importance.png", dpi=140)
@@ -193,8 +207,8 @@ def main() -> None:
         "",
         "## Feature importance",
         "",
-        "Permutation importance on the test season: how much MAE gets worse when one feature is",
-        "shuffled. Measured with a model trained only on earlier seasons.",
+        "Permutation importance: how much RMSE (and MAE) gets worse when one feature is shuffled, on the second",
+        f"half of {TEST_S} (from GW{mid_gw}), with a model trained on every match before it.",
         "",
         imp.head(15).round(4).to_markdown(index=False),
         "",

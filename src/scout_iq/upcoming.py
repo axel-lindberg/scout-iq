@@ -213,6 +213,9 @@ def _model() -> tuple[Callable | lgb.Booster, list[str]]:
     main = lgb.Booster(model_file=str(MODEL_PATH))
     if not meta.get("defcon_features"):
         return main, meta["features"]
+    if not DEFCON_PATH.exists():
+        raise FileNotFoundError(f"{META_PATH.name} lists DEFCON features but {DEFCON_PATH.name} is missing: "
+                                "re-run scripts/train_evaluate.py.")
     split = SplitModel(main, lgb.Booster(model_file=str(DEFCON_PATH)), meta["features"], meta["defcon_features"])
     return split.predict, split.all_features
 
