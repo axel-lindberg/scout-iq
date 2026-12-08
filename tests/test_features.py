@@ -130,9 +130,12 @@ def test_venue_form_uses_same_venue_matches():
     assert df.loc[(1, 102), "opp_xg_venue"] == pytest.approx(0.1)
 
 
-def test_default_feature_set_has_no_venue_columns():
-    feats = feature_columns(build_features(_toy()))
-    assert not any(c.endswith("_venue") or c.startswith("fx_") for c in feats)
+def test_default_feature_set_uses_fixture_strength_only():
+    df = build_features(_toy())
+    feats = feature_columns(df)
+    assert {"fx_xg_for", "fx_xg_against", "fx_cs_prob"} <= set(feats)
+    assert not any(c.endswith("_venue") for c in feats)
+    assert not any(c.startswith("fx_") or c.endswith("_venue") for c in feature_columns(df, venue="none"))
 
 
 def test_season_start_prior_shifts_early_fixtures():

@@ -137,7 +137,7 @@ OWNERSHIP_FEATURES = {
     "none": [],
 }
 
-DEFAULT_VENUE = "none"
+DEFAULT_VENUE = "strength"
 FIXTURE_STRENGTH = ["fx_xg_for", "fx_xg_against", "fx_cs_prob"]
 VENUE_SPLIT = ["team_xg_venue", "team_xgc_venue", "opp_xg_venue", "opp_xgc_venue"]
 VENUE_FEATURES = {

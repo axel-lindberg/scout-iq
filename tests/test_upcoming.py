@@ -78,8 +78,7 @@ def test_horizon_and_slots():
 
 def test_form_is_as_of_today_and_fixture_features_change():
     rows, _, _ = _rows()
-    feats = [c for c in feature_columns(rows) if not c.startswith(("opp_", "was_home"))
-             and not c.startswith("team_")]
+    feats = [c for c in feature_columns(rows) if not c.startswith(("opp_", "was_home", "team_", "fx_"))]
     p1 = rows[rows.element == 1].sort_values("kickoff_time")
     assert list(p1.fixture) == [5, 7, 8, 9]
     # Every future row sees only the two real matches: same form, same n_prev.
@@ -89,6 +88,9 @@ def test_form_is_as_of_today_and_fixture_features_change():
     # Fixture features follow the opponent and venue.
     assert p1["was_home"].tolist() == [1, 1, 0, 0]
     assert p1["opponent_team"].tolist() == [3, 2, 2, 3]
+    # Same opponent (team 2), home in fixture 7 and away in 8: more xG for and less against at home.
+    home, away = p1.set_index("fixture").loc[7], p1.set_index("fixture").loc[8]
+    assert home.fx_xg_for > away.fx_xg_for and home.fx_xg_against < away.fx_xg_against
 
 
 def test_next_gameweek_matches_a_single_build():
