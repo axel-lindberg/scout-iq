@@ -17,6 +17,7 @@ NUMERIC_COLS = [
     "goals_conceded", "saves", "bonus", "bps", "influence", "creativity", "threat",
     "ict_index", "expected_goals", "expected_assists", "expected_goal_involvements",
     "expected_goals_conceded", "value", "selected", "xP", "yellow_cards", "red_cards",
+    "defensive_contribution", "tackles", "recoveries", "clearances_blocks_interceptions",
 ]
 
 
