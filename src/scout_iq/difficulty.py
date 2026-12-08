@@ -22,6 +22,7 @@ score, a blank is none (0), so "5.4" reads as "worth 5.4 average fixtures".
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Callable
@@ -30,6 +31,8 @@ import numpy as np
 import pandas as pd
 
 from .data import RAW_DIR, load_season
+
+log = logging.getLogger(__name__)
 
 HALF_LIFE = 12.0          # matches; a match 12 games ago counts half as much as the latest
 PRIOR_MATCHES = 5.0       # shrinkage toward the league average
@@ -206,9 +209,14 @@ def _team_codes(season: str) -> pd.Series | None:
     return pd.read_csv(path).set_index("id")["code"] if path.exists() else None
 
 
-@lru_cache(maxsize=None)
 def season_start(season: str, carry: float = CARRY_OVER, carry_matches: float = CARRY_MATCHES,
                  half_life: float = HALF_LIFE) -> SeasonStart | None:
+    """See _season_start (one cache entry per season however the arguments are spelled)."""
+    return _season_start(season, float(carry), float(carry_matches), float(half_life))
+
+
+@lru_cache(maxsize=None)
+def _season_start(season: str, carry: float, carry_matches: float, half_life: float) -> SeasonStart | None:
     """Last season's final strengths mapped onto this season's teams (by FPL team code).
 
     Ratios r = last strength / last league average. Teams that stayed up: 1 + carry x (r - 1).
@@ -216,16 +224,16 @@ def season_start(season: str, carry: float = CARRY_OVER, carry_matches: float = 
     missing (the season then starts at the average).
     """
     prev = previous_season(season)
-    if prev is None or not (RAW_DIR / prev / "merged_gw.csv").exists():
-        return None
-    codes, prev_codes = _team_codes(season), _team_codes(prev)
-    if codes is None or prev_codes is None:
+    codes, prev_codes = (_team_codes(season), _team_codes(prev)) if prev else (None, None)
+    if prev is None or not (RAW_DIR / prev / "merged_gw.csv").exists() or codes is None or prev_codes is None:
+        # Expected for the first season on disk; anywhere else the fx_* features change method.
+        log.warning("No previous-season data for %s: fixture strengths start from the league average", season)
         return None
     rows = load_season(prev)
     matches = team_matches(rows[rows["total_points"].notna()])
     if matches.empty:
         return None
-    start = season_start(prev, carry, carry_matches, half_life)
+    start = _season_start(prev, carry, carry_matches, half_life)
     league, home = float(matches.xg.mean()), home_factor(matches)
     end = team_strength(matches, prev_codes.index, league, home, half_life=half_life,
                         prior=carry_matches if start else PRIOR_MATCHES,
@@ -258,6 +266,8 @@ def pre_match_strength(rows: pd.DataFrame, half_life: float = HALF_LIFE, prior: 
     kickoff_time, expected_goals, total_points). Unplayed rows (no total_points) are rated but never
     used as history. Within a season, strengths shrink toward where the team started: last season's
     strength (`start`, see season_start), or the league average when that is unknown.
+    `prior` (matches) applies only without a start, `carry_matches` with one; `half_life` is for this
+    season only: pass a `start` built with the same half-life when sweeping it.
 
     For each fixture, with home factor h (x h at home, / h away) and league average L:
     - fx_xg_for = own attack x opponent defence / L x venue

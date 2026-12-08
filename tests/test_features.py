@@ -91,8 +91,6 @@ def test_prev_ownership_double_gameweek():
     
 
 
-VENUE_COLS = feature_columns(build_features(_toy()), venue="both")
-
 
 def test_venue_features_ignore_this_fixture():
     raw = _toy()
@@ -101,7 +99,7 @@ def test_venue_features_ignore_this_fixture():
     b = build_features(raw)
     cols = ["fx_xg_for", "fx_xg_against", "fx_cs_prob", "team_xg_venue", "team_xgc_venue",
             "opp_xg_venue", "opp_xgc_venue"]
-    assert set(cols) <= set(VENUE_COLS)
+    assert set(cols) <= set(feature_columns(a, venue="both"))
     assert np.allclose(a[a.fixture == 102][cols].to_numpy(float), b[b.fixture == 102][cols].to_numpy(float),
                        equal_nan=True)
     # ...but a later fixture does see it.
