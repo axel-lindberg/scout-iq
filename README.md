@@ -73,7 +73,7 @@ flowchart LR
 
 - Two test seasons, one of them partial; gains between model variants are often inside the noise.
 - Accuracy 2-5 gameweeks ahead isn't measured yet.
-- Player history resets each season, so early-season predictions are weaker.
+- Player history resets each season, so early-season predictions are weaker. Priors from the two previous seasons were tried: they help in GW1 but not over the season, so they aren't used.
 - My team ignores bench points, and selling prices aren't public.
 - The agent isn't evaluated yet and sometimes adds claims the tools didn't give.
 

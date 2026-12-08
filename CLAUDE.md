@@ -36,12 +36,17 @@ My team: FPL entry endpoints (`fpl_api.fetch_entry_team`) or 15 hand-picked ids 
 (per-GW xPts from `Upcoming.by_gw`) -> `POST /api/team/analyze` and the agent's `analyze_my_team`.
 
 `src/scout_iq/`
-- `data.py`: load and clean `merged_gw.csv` per season into one row per player per fixture.
+- `data.py`: load and clean `merged_gw.csv` per season into one row per player per fixture, with
+  `player_code` / `team_code` (FPL codes, stable across seasons).
 - `fpl_api.py`: HTTP client for the official FPL API; writes the current season in vaastav's format;
   loads a manager's squad from the public entry endpoints and estimates free transfers.
 - `features.py`: leakage-safe rolling features; `feature_columns()` is the whitelist the model sees.
   `venue=`: `strength` (default, `fx_*`), `split` (season xG at this venue), `both`, `none`.
   DEFCON features (`dc_*`, `dchit_*`, `dc90_season`; NaN before 2025-26) only with `defcon=True`.
+  `priors=`: `off` (default), `raw` (`prior_*`), `blend` (+ `*_blend`); see `priors.py`.
+- `priors.py`: player priors from the 2 previous seasons in `data/raw` (linked by `player_code`,
+  last season weight 1, the one before 0.5, points without DEFCON, cached per season), and season
+  averages shrunk toward them (`*_blend`, prior worth `PRIOR_MATCHES` = 6 matches). Not in the model.
 - `evaluate.py`: baselines, MAE/RMSE, "players in contention" mask, `gw_bootstrap` (paired 95%
   interval over gameweeks), `permutation_importance` (RMSE and MAE increase, any predict function).
 - `model.py`: LightGBM fit, grid search with early stopping (on l2), walk-forward evaluation.
@@ -102,7 +107,8 @@ python scripts/train_evaluate.py --experiment NAME   # writes results/experiment
 python scripts/train_evaluate.py --venue none --experiment NAME   # feature-set variants (--ownership too)
 python scripts/train_evaluate.py --defcon off --experiment NAME   # DEFCON: off | features | split (default)
 python scripts/train_evaluate.py --test-season 2026-27 --seed 1 --experiment NAME   # held-out season, seed noise
-python scripts/compare_runs.py results/experiments/A results/experiments/B   # A - B with 95% interval
+python scripts/train_evaluate.py --priors blend --prior-matches 3 --experiment NAME   # priors: off | raw | blend
+python scripts/compare_runs.py results/experiments/A results/experiments/B   # A - B with 95% interval (--gw 1-8)
 python scripts/serve.py              # API (+ built app) on :8000; reads data once at startup
 cd frontend && npm run dev           # dev UI on :5173, proxies /api to :8000
 pytest -q                            # backend tests, no network or API key
@@ -174,7 +180,9 @@ cd frontend && npm run gen:api       # after changing an API response model
 - Transfer suggestions from a later GW's point of view (analysis with a start gameweek in `team.py`).
 - Bench value / auto-subs in the team objective (bench points count 0 now), and a "roll the
   transfer" option valued explicitly.
-- Link players across seasons so early-season predictions improve.
+- Early season: priors (`priors.py`) help GW1 RMSE but not the season (see decisions log). Ideas:
+  more seasons with priors to learn from (download 2022-23), or an evaluation that covers GW1-3
+  (the "in contention" mask drops GW1 entirely).
 - Fixtures page: start each season from last season's strengths too (`season_start`), as the model does.
 - Download 2022-23 so 2023-24 also gets a season start (changes the training data and every baseline).
 
@@ -216,3 +224,10 @@ cd frontend && npm run gen:api       # after changing an API response model
   regressor keeps DEFCON in its target. 2025-26 headline: MAE 1.876 -> 1.903, RMSE 2.740 -> 2.733.
   Feature importance is now RMSE-first, measured on the test season's second half (DEFCON features
   lower MAE when shuffled, for the same mean-vs-median reason).
+- 2026-12-08: Multi-season player priors not adopted (`--priors off` stays the default). Chosen on
+  2025-26 RMSE, like DEFCON (2024-25 can't judge: its walk-forward trains on 2023-24, which has no
+  priors). RMSE vs off: raw +0.0016 [-0.0010, +0.0041], blend k=3/6/12 +0.0012 / +0.0016 / +0.0028,
+  all ties or worse; MAE blend k=6 -0.0045 [-0.0066, -0.0025]. Gain only at the season start:
+  GW1, last season's regulars (190 rows), RMSE 3.13 -> 2.98 but MAE 2.11 -> 2.14, and GW1-5
+  top-11 picks worse (4.45 -> 3.78). Price (`value`) already carries most of the prior. 2026-27 not
+  touched. Runs in `results/experiments/priors_*`.
