@@ -12,14 +12,15 @@ upcoming gameweeks; an OpenAI tool-calling agent answers questions ("who should 
 those predictions and official injury news; a FastAPI backend serves a React + TypeScript app.
 
 Headline result (2025-26, walk-forward: retrained before every gameweek, players in contention,
-model without ownership; source `results/day2_scores.csv`, `results/day2_picks.csv`):
+model without ownership, with venue-adjusted fixture strength; source `results/day2_scores.csv`, `results/day2_picks.csv`):
 
 | method | MAE | RMSE | captain pts/GW | top-11 avg pts | Spearman |
 |---|--:|--:|--:|--:|--:|
-| LightGBM | 1.877 | 2.746 | 6.97 | 4.75 | 0.450 |
+| LightGBM | 1.876 | 2.740 | 6.62 | 4.74 | 0.452 |
 | season average to date (best baseline) | 1.994 | 2.895 | 6.22 | 4.53 | 0.376 |
 
-5.9% lower MAE than the best baseline. Hyperparameters were tuned on 2024-25 only.
+5.9% lower MAE than the best baseline. Hyperparameters and feature-set variants are chosen on
+2024-25 only (`day2_grid.csv`).
 
 ## Architecture
 
@@ -35,6 +36,7 @@ My team: FPL entry endpoints (`fpl_api.fetch_entry_team`) or 15 hand-picked ids 
 - `fpl_api.py`: HTTP client for the official FPL API; writes the current season in vaastav's format;
   loads a manager's squad from the public entry endpoints and estimates free transfers.
 - `features.py`: leakage-safe rolling features; `feature_columns()` is the whitelist the model sees.
+  `venue=`: `strength` (default, `fx_*`), `split` (season xG at this venue), `both`, `none`.
 - `evaluate.py`: baselines, MAE/RMSE, "players in contention" mask.
 - `model.py`: LightGBM fit, grid search with early stopping (on l2), walk-forward evaluation.
 - `fpl_metrics.py`: captain / top-11 pick quality and rank correlation.
@@ -45,6 +47,9 @@ My team: FPL entry endpoints (`fpl_api.fetch_entry_team`) or 15 hand-picked ids 
   `_load_players` maps each player's team id -> FPL team `code` (`teams.csv`) as `team_code`.
 - `difficulty.py`: per-fixture attack / defence / overall scores (1.0 = average) from opponents'
   venue-neutral, recency-weighted, shrunk xG; `to_records()` = the `/api/fixtures` JSON.
+  `pre_match_strength` (model features `fx_*`): per fixture from earlier matches, own attack x opp
+  defence / league x home factor; starts each season from last season's (`season_start`, reads
+  `data/raw`; the Fixtures page starts from the league average).
 - `team.py`: deterministic squad feedback: rules check, best XI (try all 8 formations), captain,
   bench order, weakest players, exact single-transfer search, pairs (sum-of-singles estimate, then
   exact re-score). Objective: best XI + captain per GW, summed over the horizon, minus 4 per hit.
@@ -85,6 +90,7 @@ python scripts/update.py --quick     # prices, status and news only
 python scripts/build_dataset.py      # -> data/processed/features.parquet (evaluate_baseline.py: baselines)
 python scripts/train_evaluate.py     # tune, walk-forward, save model -> results/day2_*, models/
 python scripts/train_evaluate.py --experiment NAME   # writes results/experiments/NAME/, model untouched
+python scripts/train_evaluate.py --venue none --experiment NAME   # feature-set variants (--ownership too)
 python scripts/serve.py              # API (+ built app) on :8000; reads data once at startup
 cd frontend && npm run dev           # dev UI on :5173, proxies /api to :8000
 pytest -q                            # backend tests, no network or API key
@@ -110,8 +116,9 @@ cd frontend && npm run gen:api       # after changing an API response model
   and the frontend typecheck/lint/test/build plus a check that `schema.gen.ts` matches `openapi.json`.
 - One commit per logical change, imperative message describing it (never "Day N").
   Author: `Axel Lindberg <axelahus@gmail.com>`.
-- New logic needs tests. Backend tests never hit the network: use saved JSON in `tests/fixtures/`
-  and fake OpenAI clients.
+- New logic needs tests. Backend tests never hit the network or read `data/raw` (`conftest.py`):
+  use saved JSON in `tests/fixtures/` and fake OpenAI clients.
+- Run training jobs one at a time: LightGBM uses every core, and parallel runs slow down ~20x.
 - API types: routes declare Pydantic response models; `npm run gen:api` writes `frontend/openapi.json`
   and `src/api/schema.gen.ts`; `test_committed_openapi_schema_is_current` fails if they are stale.
 - Frontend: TanStack Query for every call, Tailwind tokens from `styles.css`, accessible markup.
@@ -160,6 +167,8 @@ some experiments himself, so leave those as next steps instead of doing them.
 - Bench value / auto-subs in the team objective (bench points count 0 now), and a "roll the
   transfer" option valued explicitly.
 - Link players across seasons so early-season predictions improve.
+- Fixtures page: start each season from last season's strengths too (`season_start`), as the model does.
+- Download 2022-23 so 2023-24 also gets a season start (changes the training data and every baseline).
 
 ## Decisions log
 
@@ -186,3 +195,7 @@ some experiments himself, so leave those as next steps instead of doing them.
   squad that rose in value can't pass 100% just by costing more. Solved exactly (MILP), not greedily.
 - 2026-11-20: Transfers per gameweek, counted against the week before, with FPL's roll-over (left + 1,
   max 5). Bank corrections are typed per GW instead of modelling selling prices (not in the public API).
+- 2026-12-08: Home/away via fixture xG (`--venue strength`; season start worth 15 matches, tuned on
+  2024-25), chosen on 2024-25 (RMSE 2.603 -> 2.595; split 2.599). Test is a tie (MAE 1.877 -> 1.876,
+  captain 6.97 -> 6.62, CIs include 0). A buggy version once won on test and was briefly picked by
+  looking at it: choose on validation only. Runs in `results/experiments/venue_*`.

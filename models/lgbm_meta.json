@@ -48,6 +48,9 @@
     "opp_ga_last5",
     "opp_xg_last5",
     "opp_xgc_last5",
+    "fx_xg_for",
+    "fx_xg_against",
+    "fx_cs_prob",
     "pos_GK",
     "pos_DEF",
     "pos_MID",
@@ -64,7 +67,7 @@
     "verbose": -1,
     "num_leaves": 15
   },
-  "n_estimators": 113,
+  "n_estimators": 112,
   "trained_on": [
     "2023-24",
     "2024-25",

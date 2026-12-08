@@ -10,12 +10,12 @@ Tested **walk-forward on the 2025-26 season**: before each gameweek the model is
 
 | 2025-26, players in contention | MAE | RMSE | Captain pick, avg pts | Top-11 picks, avg pts | Rank correlation |
 |:--|--:|--:|--:|--:|--:|
-| **LightGBM** | **1.877** | **2.746** | **6.97** | **4.75** | **0.450** |
+| **LightGBM** | **1.876** | **2.740** | **6.62** | 4.74 | **0.452** |
 | season average to date (best baseline) | 1.994 | 2.895 | 6.22 | 4.53 | 0.376 |
 | form: mean of last 5 | 2.084 | 3.003 | 4.81 | 4.19 | 0.365 |
 
 - **5.9% lower error** than the best baseline, and lower in almost every gameweek.
-- **Better picks:** the model's captain scores about 0.75 points more per gameweek. That comes from only 38 picks, so it is noisy.
+- **Better picks:** the model's captain scores about 0.4 points more per gameweek. That comes from only 38 picks, so it is noisy.
 - **What matters most:** minutes over the last 3 matches (does he start?), then season and recent points.
 
 <p>
@@ -44,7 +44,7 @@ flowchart LR
 ```
 
 - **Data:** past seasons from [vaastav/Fantasy-Premier-League](https://github.com/vaastav/Fantasy-Premier-League), the current season from the official FPL API, written in the same format. About 94,000 player-match rows.
-- **Features:** 52 rolling stats (form, minutes, xG, xA, BPS, price, home/away, team and opponent strength). Each one uses **earlier matches only**, and a test checks that changing a match's points never changes that match's features.
+- **Features:** 52 rolling stats (form, minutes, xG, xA, BPS, price, home/away, team and opponent strength), plus 3 for each match's expected goals for and against and clean-sheet chance: own attack x opponent defence, adjusted for home or away, starting the season from last season's strengths. Each one uses **earlier matches only**, and a test checks that changing a match's points never changes that match's features.
 - **Model:** LightGBM with squared error, so it predicts the **mean** (expected points), which is what ranking and captaincy need. Later gameweeks reuse today's form with the new opponent, and everything is scaled by FPL's chance of playing.
 - **Agent:** `gpt-4o-mini` with tool calling. Its tools get predictions, compare players, search injury news (**RAG** with OpenAI embeddings) and analyse your team. Every claim must come from a tool result.
 - **My team:** load a team by ID (public data, never a password) or pick 15 players by hand. `team.py` finds the best XI and captain, then scores every legal transfer exactly over five gameweeks (about 0.4 s). This is code, not the LLM, so the rules always hold and the answer can be tested.
