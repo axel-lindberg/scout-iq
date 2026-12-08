@@ -72,7 +72,7 @@ def current_season() -> str:
 def _load_players(season: str) -> pd.DataFrame:
     p = pd.read_csv(RAW_DIR / season / "players_raw.csv")
     teams = pd.read_csv(RAW_DIR / season / "teams.csv").set_index("id")
-    p = p.rename(columns={"id": "element", "team": "team_id"})
+    p = p.rename(columns={"id": "element", "team": "team_id", "code": "player_code"})
     p["name"] = (p["first_name"].str.strip() + " " + p["second_name"].str.strip())
     p["position"] = p["element_type"].map(POSITIONS)
     p["price"] = p["now_cost"] / 10.0
@@ -83,7 +83,7 @@ def _load_players(season: str) -> pd.DataFrame:
     p["team_code"] = p["team_id"].map(teams["code"]).astype("Int64") if "code" in teams else pd.NA
     p["status_text"] = p["status"].map(STATUS).fillna(p["status"])
     p["news"] = p["news"].fillna("")
-    keep = ["element", "name", "web_name", "position", "team_id", "team_name", "team_short", "team_code", "price",
+    keep = ["element", "player_code", "name", "web_name", "position", "team_id", "team_name", "team_short", "team_code", "price",
             "status", "status_text", "chance_of_playing_next_round", "news", "news_added",
             "selected_by_percent", "total_points", "form"]
     return p[[c for c in keep if c in p.columns]]
@@ -133,6 +133,7 @@ def _placeholder_rows(season: str, fixtures: pd.DataFrame, players: pd.DataFrame
                     "kickoff_time": pd.to_datetime(fx.kickoff_time, utc=True),
                     "team_id": int(team), "opponent_team": int(opp), "was_home": home,
                     "value": pl.price, "selected": last_selected.get(pl.element, np.nan),
+                    "player_code": pl.get("player_code", pd.NA), "team_code": pl.get("team_code", pd.NA),
                 })
     return pd.DataFrame(rows)
 

@@ -27,7 +27,7 @@ def available_seasons() -> list[str]:
 
 def load_season(season: str) -> pd.DataFrame:
     df = pd.read_csv(RAW_DIR / season / "merged_gw.csv")
-    teams = pd.read_csv(RAW_DIR / season / "teams.csv")[["id", "name", "short_name"]]
+    teams = pd.read_csv(RAW_DIR / season / "teams.csv")
 
     df = df.drop_duplicates(subset=["element", "fixture"]).copy()
     df["season"] = season
@@ -50,6 +50,14 @@ def load_season(season: str) -> pd.DataFrame:
     names = teams.set_index("id")["name"]
     df["team_name"] = df["team_id"].map(names)
     df["opponent_name"] = df["opponent_team"].map(names)
+    # Stable ids across seasons (`element` and team `id` are renumbered every season): the player's
+    # and the team's FPL `code`. Used to link a player to his earlier seasons (priors.py).
+    if "code" in teams:
+        df["team_code"] = df["team_id"].map(teams.set_index("id")["code"]).astype("Int64")
+    players = RAW_DIR / season / "players_raw.csv"
+    if players.exists():
+        codes = pd.read_csv(players, usecols=["id", "code"]).set_index("id")["code"]
+        df["player_code"] = df["element"].map(codes).astype("Int64")
 
     # Goals for/against from the player's team perspective (outcome of THIS fixture).
     home, away = df["team_h_score"], df["team_a_score"]
