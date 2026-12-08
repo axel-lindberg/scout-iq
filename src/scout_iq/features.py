@@ -116,10 +116,12 @@ def _team_table(df: pd.DataFrame) -> pd.DataFrame:
         df.groupby(["season", "fixture", "team_id"])
         .agg(kickoff_time=("kickoff_time", "first"), was_home=("was_home", "first"),
              gf=("team_goals_for", "first"), ga=("team_goals_against", "first"),
-             xg=("expected_goals", "sum"), xgc=("expected_goals_conceded", "max"))
+             xg=("expected_goals", "sum"), xgc=("expected_goals_conceded", "max"),
+             n_xg=("expected_goals", "count"))
         .reset_index()
         .sort_values(["season", "team_id", "kickoff_time"])
     )
+    t.loc[t.pop("n_xg") == 0, "xg"] = np.nan  # not recorded, not zero
     g = t.groupby(["season", "team_id"], sort=False)
     for col in ("gf", "ga", "xg", "xgc"):
         t[f"{col}_last5"] = _rolling_past(g[col], 5)

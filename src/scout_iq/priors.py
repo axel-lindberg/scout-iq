@@ -31,7 +31,10 @@ PER_MATCH = {"pts": "pts_nodc", "mins": "minutes", "xgi": "expected_goal_involve
 PRIOR_FEATURES = [*(f"prior_{s}_pm" for s in PER_MATCH), "prior_pts90", "prior_xgi90",
                   "prior_start_rate", "prior_minutes", "prior_changed_team"]
 PRIOR_DEFCON_FEATURES = ["prior_dc90"]
-_SUMS = ["rows", "minutes", "starts", "pts_nodc", "expected_goal_involvements", "bps", "dc", "dc_minutes"]
+# Totals per season. A stat that wasn't recorded in some matches (xGI and starts in 2022-23 before
+# GW16, DEFCON before 2025-26) is divided by its own matches/minutes, the ones where it was recorded.
+_SUMS = ["rows", "minutes", "pts_nodc", "bps", "starts", "starts_rows", "expected_goal_involvements",
+         "xgi_rows", "xgi_minutes", "dc", "dc_minutes"]
 
 
 def previous_season(season: str) -> str | None:
@@ -51,16 +54,19 @@ def season_totals(rows: pd.DataFrame) -> pd.DataFrame:
     pos = rows["position"].replace({"GKP": "GK"})
     dc = rows[DEFCON_COL] if DEFCON_COL in rows else pd.Series(np.nan, index=rows.index)
     hit = (dc >= pos.map(DEFCON_THRESHOLD)).astype(float)  # goalkeepers: threshold NaN -> never
+    xgi, starts = rows["expected_goal_involvements"], rows["starts"]
     t = pd.DataFrame({
         "code": rows["player_code"].astype(int), "rows": 1.0, "minutes": rows["minutes"],
-        "starts": rows["starts"], "pts_nodc": rows["total_points"] - DEFCON_POINTS * hit,
-        "expected_goal_involvements": rows["expected_goal_involvements"], "bps": rows["bps"],
+        "pts_nodc": rows["total_points"] - DEFCON_POINTS * hit, "bps": rows["bps"],
+        "starts": starts, "starts_rows": starts.notna().astype(float),
+        "expected_goal_involvements": xgi, "xgi_rows": xgi.notna().astype(float),
+        "xgi_minutes": rows["minutes"].where(xgi.notna(), 0.0),
         "dc": dc, "dc_minutes": rows["minutes"].where(dc.notna()),
         "team_code": rows["team_code"] if "team_code" in rows else np.nan,
     })
     out = t.groupby("code")[_SUMS].sum(min_count=1)
-    out[["rows", "minutes", "starts", "pts_nodc", "expected_goal_involvements", "bps"]] = \
-        out[["rows", "minutes", "starts", "pts_nodc", "expected_goal_involvements", "bps"]].fillna(0.0)
+    no_dc = ["dc", "dc_minutes"]  # NaN = no DEFCON data at all that season
+    out[[c for c in _SUMS if c not in no_dc]] = out[[c for c in _SUMS if c not in no_dc]].fillna(0.0)
     out["last_team_code"] = t.groupby("code")["team_code"].last()
     return out
 
@@ -77,13 +83,18 @@ def combine(seasons: list[pd.DataFrame], decay: float = SEASON_DECAY) -> pd.Data
         has_dc |= s["dc"].notna()
         tot += (decay ** i) * s[_SUMS].fillna(0.0)
     p = pd.DataFrame(index=codes)
-    n = tot["rows"].where(tot["rows"] > 0)
-    for short, col in PER_MATCH.items():
-        p[f"prior_{short}_pm"] = tot[col] / n
-    mins = tot["minutes"].where(tot["minutes"] >= MIN_MINUTES_P90)
-    p["prior_pts90"] = 90 * tot["pts_nodc"] / mins
-    p["prior_xgi90"] = 90 * tot["expected_goal_involvements"] / mins
-    p["prior_start_rate"] = tot["starts"] / n
+
+    def ratio(num: str, den: str, at_least: float = 0.0, scale: float = 1.0) -> pd.Series:
+        d = tot[den]
+        return scale * tot[num] / d.where((d > 0) & (d >= at_least))
+
+    p["prior_pts_pm"] = ratio("pts_nodc", "rows")
+    p["prior_mins_pm"] = ratio("minutes", "rows")
+    p["prior_xgi_pm"] = ratio("expected_goal_involvements", "xgi_rows")
+    p["prior_bps_pm"] = ratio("bps", "rows")
+    p["prior_pts90"] = ratio("pts_nodc", "minutes", MIN_MINUTES_P90, 90)
+    p["prior_xgi90"] = ratio("expected_goal_involvements", "xgi_minutes", MIN_MINUTES_P90, 90)
+    p["prior_start_rate"] = ratio("starts", "starts_rows")
     p["prior_minutes"] = tot["minutes"]
     dc_mins = tot["dc_minutes"].where(has_dc & (tot["dc_minutes"] >= MIN_MINUTES_P90))
     p["prior_dc90"] = 90 * tot["dc"] / dc_mins

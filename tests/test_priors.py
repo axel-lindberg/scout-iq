@@ -127,3 +127,36 @@ def test_priors_off_by_default_and_modes():
     assert set(BLEND_FEATURES) <= set(feature_columns(df, priors="blend"))
     assert "prior_dc90" in feature_columns(df, priors="raw", defcon=True)
     assert "prior_dc90" not in feature_columns(df, defcon=True)
+
+
+def test_unrecorded_gameweeks_become_missing():
+    from scout_iq.data import mark_unrecorded
+    df = pd.DataFrame({"GW": [1, 1, 2, 2], "expected_goals": [0.0, 0.0, 0.0, 0.4],
+                       "starts": [0, 0, 1, 0], "total_points": [0, 0, 0, 0]})
+    out = mark_unrecorded(df.copy())
+    assert out.loc[out.GW == 1, ["expected_goals", "starts"]].isna().all().all()  # 0 for everyone
+    assert out.loc[out.GW == 2, "expected_goals"].tolist() == [0.0, 0.4]          # a real 0 stays
+    assert out["total_points"].notna().all()
+
+
+def test_matches_without_xg_are_not_history():
+    from scout_iq.difficulty import team_matches
+    raw = _toy()
+    raw.loc[raw.fixture == 100, "expected_goals"] = np.nan
+    m = team_matches(raw)
+    assert 100 not in set(m.fixture) and len(m) == 4
+    t = build_features(raw).set_index(["element", "fixture"])
+    assert t.loc[(1, 101), "team_xg_last5"] != t.loc[(1, 101), "team_xg_last5"]  # only fixture 100: NaN
+    assert t.loc[(1, 102), "team_xg_last5"] == pytest.approx(raw.query("fixture == 101 and element == 1")
+                                                             .expected_goals.iloc[0])
+
+
+def test_xgi_and_starts_priors_use_recorded_matches_only():
+    rows = _played("2022-23", {1: 500, 2: 600}, [3] * 6, [90] * 6)
+    rows["expected_goal_involvements"] = [np.nan, np.nan, 0.6, 0.2, 0.4, 0.2]  # fixture 100 unrecorded
+    rows["starts"] = [np.nan, np.nan, 1, 1, 0, 1]
+    p = combine([season_totals(rows)])
+    assert p.loc[500, "prior_xgi_pm"] == pytest.approx(0.5)          # (0.6 + 0.4) / 2, not / 3
+    assert p.loc[500, "prior_xgi90"] == pytest.approx(0.5)           # 1.0 per 180 minutes
+    assert p.loc[500, "prior_start_rate"] == pytest.approx(0.5)
+    assert p.loc[500, "prior_pts_pm"] == pytest.approx(3.0)          # points were always recorded

@@ -19,6 +19,19 @@ NUMERIC_COLS = [
     "expected_goals_conceded", "value", "selected", "xP", "yellow_cards", "red_cards",
     "defensive_contribution", "tackles", "recoveries", "clearances_blocks_interceptions",
 ]
+# Stats FPL started recording mid-season once: 2022-23 has 0 for every player until GW16. A
+# gameweek where a column is 0 for everyone was not recorded, so it becomes missing (NaN).
+LATE_STATS = ["expected_goals", "expected_assists", "expected_goal_involvements",
+              "expected_goals_conceded", "starts"]
+
+
+def mark_unrecorded(df: pd.DataFrame) -> pd.DataFrame:
+    """Set LATE_STATS to NaN in gameweeks where they are 0 for every row (not recorded yet)."""
+    for col in LATE_STATS:
+        if col in df.columns:
+            none = df[col].fillna(0).eq(0).groupby(df["GW"]).transform("all")
+            df.loc[none, col] = float("nan")
+    return df
 
 
 def available_seasons() -> list[str]:
@@ -37,6 +50,7 @@ def load_season(season: str) -> pd.DataFrame:
         if col in df.columns:
             df[col] = pd.to_numeric(df[col], errors="coerce")
     df["value"] = df["value"] / 10.0  # price in £m
+    df = mark_unrecorded(df)
 
     # Own team id: the other team in the fixture. Home players' opponent is the away team.
     fx = (
