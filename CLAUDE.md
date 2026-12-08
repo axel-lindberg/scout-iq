@@ -13,16 +13,16 @@ those predictions and official injury news; a FastAPI backend serves a React + T
 
 Headline result (walk-forward: retrained before every gameweek, players in contention; model without
 ownership, venue-adjusted fixture strength, DEFCON split model; sources `results/day2_*.csv` and
-`results/experiments/test2627_split/`):
+`results/experiments/test2627_split_2223/`; trained from 2022-23):
 
 | season | method | MAE | RMSE | captain pts/GW | top-11 avg pts | Spearman |
 |---|---|--:|--:|--:|--:|--:|
-| 2025-26 | LightGBM | 1.903 | 2.733 | 6.30 | 4.88 | 0.455 |
+| 2025-26 | LightGBM | 1.900 | 2.734 | 6.35 | 4.85 | 0.455 |
 | 2025-26 | season average to date (best baseline) | 1.994 | 2.895 | 6.22 | 4.53 | 0.376 |
-| 2026-27 (GW1-13) | LightGBM | 1.884 | 2.711 | 7.31 | 4.69 | 0.461 |
+| 2026-27 (GW1-13) | LightGBM | 1.887 | 2.712 | 6.00 | 4.70 | 0.464 |
 | 2026-27 (GW1-13) | season average to date | 2.055 | 2.997 | 3.54 | 4.09 | 0.388 |
 
-RMSE vs baseline on 2025-26: -0.162 [-0.228, -0.116] (gameweek bootstrap, `day2_ci.csv`).
+RMSE vs baseline on 2025-26: -0.161 [-0.225, -0.114] (gameweek bootstrap, `day2_ci.csv`).
 Hyperparameters are chosen on 2024-25 (`day2_grid.csv`). The DEFCON choice was made on 2025-26
 (no DEFCON data earlier), so 2025-26 is its validation season and 2026-27 its test.
 
@@ -37,7 +37,8 @@ My team: FPL entry endpoints (`fpl_api.fetch_entry_team`) or 15 hand-picked ids 
 
 `src/scout_iq/`
 - `data.py`: load and clean `merged_gw.csv` per season into one row per player per fixture, with
-  `player_code` / `team_code` (FPL codes, stable across seasons).
+  `player_code` / `team_code` (FPL codes, stable across seasons). `mark_unrecorded`: a gameweek where
+  xG/xGC/starts are 0 for everyone becomes NaN (2022-23 GW1-15); team xG and fx_* skip those matches.
 - `fpl_api.py`: HTTP client for the official FPL API; writes the current season in vaastav's format;
   loads a manager's squad from the public entry endpoints and estimates free transfers.
 - `features.py`: leakage-safe rolling features; `feature_columns()` is the whitelist the model sees.
@@ -180,11 +181,10 @@ cd frontend && npm run gen:api       # after changing an API response model
 - Transfer suggestions from a later GW's point of view (analysis with a start gameweek in `team.py`).
 - Bench value / auto-subs in the team objective (bench points count 0 now), and a "roll the
   transfer" option valued explicitly.
-- Early season: priors (`priors.py`) help GW1 RMSE but not the season (see decisions log). Ideas:
-  more seasons with priors to learn from (download 2022-23), or an evaluation that covers GW1-3
-  (the "in contention" mask drops GW1 entirely).
+- Early season: priors (`priors.py`) help GW1 RMSE on both 2024-25 and 2025-26 but not the season.
+  Options: use them only for the first gameweeks, or an evaluation that covers GW1-3 (the "in
+  contention" mask drops GW1 entirely). 2025-26 has been looked at, so 2026-27 is the only clean test.
 - Fixtures page: start each season from last season's strengths too (`season_start`), as the model does.
-- Download 2022-23 so 2023-24 also gets a season start (changes the training data and every baseline).
 
 ## Decisions log
 
@@ -224,10 +224,15 @@ cd frontend && npm run gen:api       # after changing an API response model
   regressor keeps DEFCON in its target. 2025-26 headline: MAE 1.876 -> 1.903, RMSE 2.740 -> 2.733.
   Feature importance is now RMSE-first, measured on the test season's second half (DEFCON features
   lower MAE when shuffled, for the same mean-vs-median reason).
-- 2026-12-08: Multi-season player priors not adopted (`--priors off` stays the default). Chosen on
-  2025-26 RMSE, like DEFCON (2024-25 can't judge: its walk-forward trains on 2023-24, which has no
-  priors). RMSE vs off: raw +0.0016 [-0.0010, +0.0041], blend k=3/6/12 +0.0012 / +0.0016 / +0.0028,
-  all ties or worse; MAE blend k=6 -0.0045 [-0.0066, -0.0025]. Gain only at the season start:
-  GW1, last season's regulars (190 rows), RMSE 3.13 -> 2.98 but MAE 2.11 -> 2.14, and GW1-5
-  top-11 picks worse (4.45 -> 3.78). Price (`value`) already carries most of the prior. 2026-27 not
-  touched. Runs in `results/experiments/priors_*`.
+- 2026-12-08: 2022-23 added (FPL only recorded xG/starts from its GW16: earlier = NaN). 2023-24
+  now starts from 2022-23's team strengths, which shifts fx_* in every later season. On 2025-26 a tie
+  vs without it: RMSE +0.0009 [-0.0039, +0.0055], MAE -0.0022; kept as planned. Headline 2025-26:
+  MAE 1.903 -> 1.900, RMSE 2.733 -> 2.734; 2026-27 rerun for reporting only (MAE 1.884 -> 1.887).
+- 2026-12-08: Multi-season player priors not adopted (`--priors off` stays the default). First run
+  (4 seasons, chosen on 2025-26 since 2024-25's training had no priors): RMSE vs off raw +0.0016,
+  blend k=3/6/12 +0.0012 / +0.0016 / +0.0028. With 2022-23 the choice moved to 2024-25 (the normal
+  rule): raw -0.0010 [-0.0033, +0.0015], blend k=3 -0.0013 [-0.0040, +0.0015], k=6 -0.0001, k=12
+  -0.0002: all ties, near seed noise (~0.0006). Blend raises MAE in GW1-8 (k=6 +0.012). The one
+  consistent gain is GW1 (last season's regulars, ~190 rows): RMSE 3.05 -> 2.87-2.97 on 2024-25,
+  3.13 -> 2.98 on 2025-26. Price (`value`) already carries most of the prior. Runs in
+  `results/experiments/priors_*` (4 seasons, 2025-26) and `p5_*_2425` (with 2022-23, 2024-25).

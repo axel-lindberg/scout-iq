@@ -10,14 +10,14 @@ Evaluated **walk-forward**: before each gameweek the model is retrained on every
 
 | Players in contention | MAE | RMSE | Captain pick, avg pts | Top-11 picks, avg pts | Rank correlation |
 |:--|--:|--:|--:|--:|--:|
-| **LightGBM**, 2025-26 | **1.903** | **2.733** | **6.30** | **4.88** | **0.455** |
+| **LightGBM**, 2025-26 | **1.900** | **2.734** | **6.35** | **4.85** | **0.455** |
 | season average to date (best baseline) | 1.994 | 2.895 | 6.22 | 4.53 | 0.376 |
 | form: mean of last 5 | 2.084 | 3.003 | 4.81 | 4.19 | 0.365 |
-| **LightGBM**, 2026-27 GW1-13 | **1.884** | **2.711** | **7.31** | **4.69** | **0.461** |
+| **LightGBM**, 2026-27 GW1-13 | **1.887** | **2.712** | **6.00** | **4.70** | **0.464** |
 | season average to date | 2.055 | 2.997 | 3.54 | 4.09 | 0.388 |
 
-- **Lower error than the best baseline** in almost every gameweek: RMSE 0.16 lower on 2025-26, with a 95% interval of [0.12, 0.23] from resampling gameweeks.
-- **Better picks:** top-11 picks score 0.35 points more per player per gameweek. Captain picks are too few (38 a season) to tell apart.
+- **Lower error than the best baseline** in almost every gameweek: RMSE 0.16 lower on 2025-26, with a 95% interval of [0.11, 0.23] from resampling gameweeks.
+- **Better picks:** top-11 picks score 0.32 points more per player per gameweek. Captain picks are too few (38 a season) to tell apart.
 - **What matters most:** minutes over the last 3 matches (does he start?), then season and recent points.
 
 <p>
@@ -31,7 +31,7 @@ Evaluated **walk-forward**: before each gameweek the model is retrained on every
 
 ```mermaid
 flowchart LR
-    A[FPL data<br/>3 past seasons + current] --> B[Leakage-safe features<br/>52 rolling stats]
+    A[FPL data<br/>4 past seasons + current] --> B[Leakage-safe features<br/>52 rolling stats]
     B --> C[LightGBM<br/>expected points]
     C --> D[Next 5 gameweeks<br/>predictions]
     D --> M[My team<br/>best XI + transfers]
@@ -45,7 +45,7 @@ flowchart LR
     D --> W
 ```
 
-- **Data:** past seasons from [vaastav/Fantasy-Premier-League](https://github.com/vaastav/Fantasy-Premier-League), the current season from the official FPL API, written in the same format. About 94,000 player-match rows.
+- **Data:** past seasons from [vaastav/Fantasy-Premier-League](https://github.com/vaastav/Fantasy-Premier-League), the current season from the official FPL API, written in the same format. About 123,000 player-match rows. 2022-23 only has xG and starts from GW16; earlier gameweeks count as missing, not 0.
 - **Features:** 52 rolling stats (form, minutes, xG, xA, BPS, price, home/away, team and opponent strength), plus 3 for each match's expected goals for and against and clean-sheet chance: own attack x opponent defence, adjusted for home or away, starting the season from last season's strengths. Each one uses **earlier matches only**, and a test checks that changing a match's points never changes that match's features.
 - **Model:** LightGBM with squared error, so it predicts the **mean** (expected points), which is what ranking and captaincy need. Since 2025-26, FPL gives 2 points for defensive contributions (DEFCON); older seasons have none. So one model predicts points without DEFCON, the same target in every season, and a classifier trained on DEFCON seasons adds 2 x the chance of reaching the threshold. Later gameweeks reuse today's form with the new opponent, and everything is scaled by FPL's chance of playing.
 - **Agent:** `gpt-4o-mini` with tool calling. Its tools get predictions, compare players, search injury news (**RAG** with OpenAI embeddings) and analyse your team. Every claim must come from a tool result.
