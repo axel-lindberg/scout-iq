@@ -17,22 +17,23 @@ import matplotlib  # noqa: E402
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import pandas as pd  # noqa: E402
-from sklearn.inspection import permutation_importance  # noqa: E402
 
 from scout_iq.data import ROOT  # noqa: E402
 from scout_iq.evaluate import (  # noqa: E402
-    baseline_form5, baseline_season_avg, per_gameweek_mae, relevant_mask, score_table,
+    baseline_form5, baseline_season_avg, gw_bootstrap, per_gameweek_mae, permutation_mae, relevant_mask,
+    score_table,
 )
 from scout_iq.features import (  # noqa: E402
-    DEFAULT_OWNERSHIP, DEFAULT_VENUE, OWNERSHIP_FEATURES, TARGET, VENUE_FEATURES, feature_columns,
+    DEFAULT_DEFCON_MODE, DEFAULT_OWNERSHIP, DEFAULT_VENUE, DEFCON_MODES, OWNERSHIP_FEATURES, TARGET,
+    VENUE_FEATURES, feature_columns,
 )
 from scout_iq.fpl_metrics import per_player_gw, pick_quality  # noqa: E402
-from scout_iq.model import fit, select_params, walk_forward  # noqa: E402
+from scout_iq.model import fit, fit_split, select_params, walk_forward  # noqa: E402
 
 FEATURES = ROOT / "data" / "processed" / "features.parquet"
 RESULTS = ROOT / "results"
 MODELS = ROOT / "models"
-TRAIN_S, VALID_S, TEST_S = "2023-24", "2024-25", "2025-26"
+TRAIN_S, VALID_S, DEFAULT_TEST_S = "2023-24", "2024-25", "2025-26"
 
 
 def main() -> None:
@@ -40,17 +41,37 @@ def main() -> None:
     ap.add_argument("--ownership", choices=sorted(OWNERSHIP_FEATURES), default=DEFAULT_OWNERSHIP)
     ap.add_argument("--venue", choices=sorted(VENUE_FEATURES), default=DEFAULT_VENUE,
                     help="home/away features: fixture strength (fx_*), venue-split form, both or none")
+    ap.add_argument("--defcon", choices=DEFCON_MODES, default=DEFAULT_DEFCON_MODE,
+                    help="defensive contributions (data from 2025-26): ignore, as features, or a split "
+                         "model (points without DEFCON + 2 x P(threshold))")
+    ap.add_argument("--test-season", default=DEFAULT_TEST_S,
+                    help="walk-forward season (2026-27 = the held-out current season, experiments only)")
+    ap.add_argument("--seed", type=int, default=0, help="LightGBM seed (to measure seed noise)")
     ap.add_argument("--experiment", metavar="NAME",
                     help="write to results/experiments/NAME/ and don't save the deployed model")
     args = ap.parse_args()
+    if not args.experiment and (args.test_season != DEFAULT_TEST_S or args.seed != 0):
+        ap.error("--test-season and --seed are for experiments: add --experiment NAME")
+    TEST_S = args.test_season
     
     out_dir = RESULTS / "experiments" / args.experiment if args.experiment else RESULTS
     out_dir.mkdir(parents=True, exist_ok=True)
     MODELS.mkdir(exist_ok=True)
     
     df = pd.read_parquet(FEATURES)
-    feats = feature_columns(df, ownership=args.ownership, venue=args.venue)
-    print(f"Ownership: {args.ownership}, venue: {args.venue} ({len(feats)} features) -> {out_dir.relative_to(ROOT)}")
+    feats = feature_columns(df, ownership=args.ownership, venue=args.venue, defcon=args.defcon == "features")
+    dc_feats = (feature_columns(df, ownership=args.ownership, venue=args.venue, defcon=True)
+                if args.defcon == "split" else None)
+
+    def train(rows: pd.DataFrame):
+        """-> (predict function on whole rows, fitted model)."""
+        if dc_feats is not None:
+            m = fit_split(rows, feats, dc_feats, params, n_est, seed=args.seed)
+            return m.predict, m
+        m = fit(rows, feats, params, n_est, seed=args.seed)
+        return (lambda X: m.predict(X[feats])), m
+    print(f"Ownership: {args.ownership}, venue: {args.venue}, defcon: {args.defcon}, test: {TEST_S}, "
+          f"seed: {args.seed} ({len(feats)} features) -> {out_dir.relative_to(ROOT)}")
     # RESULTS.mkdir(exist_ok=True)
     # MODELS.mkdir(exist_ok=True)
 
@@ -62,7 +83,7 @@ def main() -> None:
 
     # 2. Walk-forward on the test season.
     print(f"2/4 Walk-forward evaluation on {TEST_S}")
-    pred = walk_forward(df, TEST_S, feats, params, n_est)
+    pred = walk_forward(df, TEST_S, feats, params, n_est, seed=args.seed, defcon_features=dc_feats)
     test = df[df.season == TEST_S]
     preds = {
         "LightGBM": pred.loc[test.index],
@@ -71,8 +92,9 @@ def main() -> None:
     }
     table = score_table(test, preds)
     table.to_csv(out_dir / "day2_scores.csv", index=False)
-    out = test[["season", "GW", "element", "name", "team_name", "position", TARGET]].copy()
+    out = test[["season", "GW", "fixture", "element", "name", "team_name", "position", TARGET]].copy()
     out["pred_lgbm"] = pred.loc[test.index]
+    out["in_contention"] = relevant_mask(test)  # for scripts/compare_runs.py
     pred_dir = out_dir if args.experiment else ROOT / "data" / "processed"
     out.to_parquet(pred_dir / f"predictions_{TEST_S}.parquet", index=False)
     # out.to_parquet(ROOT / "data" / "processed" / f"predictions_{TEST_S}.parquet", index=False)
@@ -81,25 +103,30 @@ def main() -> None:
     pgw = per_player_gw(test, preds)
     picks = pick_quality(pgw, list(preds))
     picks.to_csv(out_dir / "day2_picks.csv", index=False)
+    ci = gw_bootstrap(test, preds["LightGBM"], preds["season average to date"])
+    ci.to_csv(out_dir / "day2_ci.csv", index=False)
 
     # 4. Feature importance: permutation importance on the test season with a model that never saw it.
     print("3/4 Feature importance")
     pre_test = df[df.season < TEST_S]  # only seasons before the test season
-    model_pre = fit(pre_test, feats, params, n_est)
+    predict_pre, _ = train(pre_test)
     rel = test[relevant_mask(test)].sample(n=min(15000, int(relevant_mask(test).sum())), random_state=0)
-    perm = permutation_importance(model_pre, rel[feats], rel[TARGET], scoring="neg_mean_absolute_error",
-                                  n_repeats=3, random_state=0, n_jobs=-1)
-    imp = (pd.DataFrame({"feature": feats, "MAE_increase": perm.importances_mean})
-           .sort_values("MAE_increase", ascending=False))
+    imp = permutation_mae(predict_pre, rel, rel[TARGET], dc_feats or feats)
     imp.to_csv(out_dir / "day2_feature_importance.csv", index=False)
 
     # Final model on all seasons, for predictions in the agent.
     if not args.experiment:
         print("4/4 Training final model on all seasons")
-        final = fit(df, feats, params, n_est)
-        final.booster_.save_model(str(MODELS / "lgbm.txt"))
+        _, final = train(df)
+        main = final.main if dc_feats is not None else final
+        main.booster_.save_model(str(MODELS / "lgbm.txt"))
+        defcon_path = MODELS / "lgbm_defcon.txt"
+        defcon_path.unlink(missing_ok=True)
+        if dc_feats is not None and final.defcon is not None:
+            final.defcon.booster_.save_model(str(defcon_path))
         (MODELS / "lgbm_meta.json").write_text(json.dumps(
-            {"features": feats, "params": {k: v for k, v in params.items() if k != "n_jobs"},
+            {"features": feats, "defcon_features": dc_feats if dc_feats is not None and final.defcon else None,
+             "params": {k: v for k, v in params.items() if k != "n_jobs"},
              "n_estimators": n_est, "trained_on": sorted(df.season.unique().tolist())}, indent=2))
     else:
         print("4/4 Skipped final model (experiment run)")
@@ -130,7 +157,8 @@ def main() -> None:
     gain = 100 * (base - rel_t.loc["LightGBM", "MAE"]) / base
     best_row = grid.iloc[0]
     md = [
-        f"# Day 2: LightGBM vs baselines (ownership: {args.ownership}, venue: {args.venue})",
+        f"# Day 2: LightGBM vs baselines (ownership: {args.ownership}, venue: {args.venue}, "
+        f"defcon: {args.defcon}, test: {TEST_S}, seed: {args.seed})",
         "",
         f"Walk-forward on {TEST_S}: for every gameweek the model is retrained on all fixtures that",
         "kicked off before it, then predicts that gameweek. Hyperparameters were chosen on",
@@ -145,6 +173,13 @@ def main() -> None:
         "## All rows",
         "",
         all_t.round(3).to_markdown(),
+        "",
+        "## LightGBM minus season average, 95% interval",
+        "",
+        "Paired bootstrap over gameweeks (2000 resamples, players in contention). Negative = LightGBM",
+        "has the lower error; `p_a_better` is the share of resamples where it does.",
+        "",
+        ci.round(3).to_markdown(index=False),
         "",
         "## Picks (one row per player per gameweek, players in contention)",
         "",

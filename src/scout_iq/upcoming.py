@@ -29,9 +29,11 @@ import pandas as pd
 from .data import RAW_DIR, ROOT, available_seasons, load_all
 from .difficulty import FixtureDifficulty, fixture_difficulty
 from .features import build_features
+from .model import SplitModel
 
 MODEL_PATH = ROOT / "models" / "lgbm.txt"
 META_PATH = ROOT / "models" / "lgbm_meta.json"
+DEFCON_PATH = ROOT / "models" / "lgbm_defcon.txt"
 HORIZON = 5  # gameweeks predicted at startup
 POSITIONS = {1: "GK", 2: "DEF", 3: "MID", 4: "FWD"}
 STATUS = {"a": "available", "d": "doubtful", "i": "injured", "s": "suspended",
@@ -203,11 +205,16 @@ def fixture_chance(rows: pd.DataFrame, players: pd.DataFrame, first_gw: int) -> 
 
 
 @lru_cache(maxsize=1)
-def _model() -> tuple[lgb.Booster, list[str]]:
+def _model() -> tuple[Callable | lgb.Booster, list[str]]:
+    """The saved model: one Booster, or a SplitModel (points without DEFCON + DEFCON classifier)."""
     if not MODEL_PATH.exists():
         raise FileNotFoundError("No trained model. Run scripts/build_dataset.py and scripts/train_evaluate.py first.")
     meta = json.loads(META_PATH.read_text())
-    return lgb.Booster(model_file=str(MODEL_PATH)), meta["features"]
+    main = lgb.Booster(model_file=str(MODEL_PATH))
+    if not meta.get("defcon_features"):
+        return main, meta["features"]
+    split = SplitModel(main, lgb.Booster(model_file=str(DEFCON_PATH)), meta["features"], meta["defcon_features"])
+    return split.predict, split.all_features
 
 
 def summarise(rows: pd.DataFrame, players: pd.DataFrame, teams: pd.Series,
