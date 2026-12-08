@@ -45,3 +45,38 @@ def test_only_players_in_contention_count():
     df.loc[df.index[:100], "mins_last3"] = 0
     df.loc[df.index[:100], "good"] = 1000.0  # huge errors, but these rows are not in contention
     assert gw_bootstrap(df, df.good, df.bad).set_index("metric").loc["MAE", "diff"] < 0
+
+
+def test_permutation_importance_finds_the_informative_feature():
+    from scout_iq.evaluate import permutation_importance
+    rng = np.random.default_rng(0)
+    X = pd.DataFrame({"signal": rng.normal(size=2000), "unused": rng.normal(size=2000)})
+    y = 3 * X.signal
+    before = X.copy()
+    imp = permutation_importance(lambda d: 3 * d.signal.to_numpy(), X, y, ["signal", "unused"])
+    assert list(imp.feature) == ["signal", "unused"]  # sorted by RMSE increase
+    imp = imp.set_index("feature")
+    assert imp.loc["signal", "MAE_increase"] > 2 and imp.loc["signal", "RMSE_increase"] > 2
+    assert imp.loc["unused", "MAE_increase"] == 0.0 and imp.loc["unused", "RMSE_increase"] == 0.0
+    assert X.equals(before)  # the caller's frame is not shuffled in place
+
+
+def _run(gws=(1, 2), pred=1.0, contention=True) -> pd.DataFrame:
+    rows = [{"season": "2025-26", "GW": g, "fixture": 10 * g, "element": e, "total_points": 2.0,
+             "pred_lgbm": pred, "in_contention": contention} for g in gws for e in (1, 2)]
+    return pd.DataFrame(rows)
+
+
+def test_paired_runs_join_row_by_row():
+    from scout_iq.evaluate import paired_runs
+    df = paired_runs(_run(pred=1.0), _run(pred=3.0).iloc[::-1])
+    assert len(df) == 4 and (df.pred_lgbm_a == 1.0).all() and (df.pred_lgbm_b == 3.0).all()
+    assert (df.mins_last3 == 1.0).all()
+
+
+def test_paired_runs_refuse_different_rows_or_contention():
+    from scout_iq.evaluate import paired_runs
+    with pytest.raises(ValueError, match="different rows"):
+        paired_runs(_run(gws=(1, 2)), _run(gws=(1,)))  # B made a gameweek earlier
+    with pytest.raises(ValueError, match="contention"):
+        paired_runs(_run(), _run(contention=False))

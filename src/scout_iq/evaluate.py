@@ -90,20 +90,55 @@ def gw_bootstrap(df: pd.DataFrame, pred_a: pd.Series, pred_b: pd.Series, n_boot:
     ])
 
 
-def permutation_mae(predict, X: pd.DataFrame, y: pd.Series, features: list[str], n_repeats: int = 3,
-                    seed: int = 0) -> pd.DataFrame:
-    """MAE increase when one feature is shuffled, averaged over `n_repeats` shuffles.
+def permutation_importance(predict, X: pd.DataFrame, y: pd.Series, features: list[str], n_repeats: int = 3,
+                           seed: int = 0) -> pd.DataFrame:
+    """MAE and RMSE increase when one feature is shuffled, averaged over `n_repeats` shuffles.
 
+    Sorted by RMSE, the loss the model is trained and chosen on: a feature that moves predictions
+    toward the mean (e.g. DEFCON, a 0-or-2 bonus) can lower RMSE while raising MAE.
     `predict` takes the whole frame `X`, so it works for a model made of several parts.
     """
     rng = np.random.default_rng(seed)
-    base = mae(y, pd.Series(predict(X), index=y.index))
+
+    def errors(frame: pd.DataFrame) -> tuple[float, float]:
+        p = pd.Series(predict(frame), index=y.index)
+        return mae(y, p), rmse(y, p)
+
+    base_mae, base_rmse = errors(X)
     rows = []
     for f in features:
         incr = []
         for _ in range(n_repeats):
             Xp = X.copy()
             Xp[f] = rng.permutation(Xp[f].to_numpy())
-            incr.append(mae(y, pd.Series(predict(Xp), index=y.index)) - base)
-        rows.append({"feature": f, "MAE_increase": float(np.mean(incr))})
-    return pd.DataFrame(rows).sort_values("MAE_increase", ascending=False)
+            m, r = errors(Xp)
+            incr.append((m - base_mae, r - base_rmse))
+        mean = np.mean(incr, axis=0)
+        rows.append({"feature": f, "RMSE_increase": float(mean[1]), "MAE_increase": float(mean[0])})
+    return pd.DataFrame(rows).sort_values("RMSE_increase", ascending=False)
+
+
+RUN_KEYS = ["season", "GW", "fixture", "element"]
+
+
+def paired_runs(a: pd.DataFrame, b: pd.DataFrame) -> pd.DataFrame:
+    """Join two runs' prediction files row by row -> `pred_lgbm_a`, `pred_lgbm_b`, `mins_last3`.
+
+    Both runs must cover exactly the same rows with the same "in contention" flag; otherwise the
+    comparison would silently use a subset (e.g. runs made after different gameweeks).
+    """
+    ka, kb = a.set_index(RUN_KEYS).index, b.set_index(RUN_KEYS).index
+    if not ka.is_unique or not kb.is_unique:
+        raise ValueError("a run has duplicate rows")
+    if not ka.sort_values().equals(kb.sort_values()):
+        only_a, only_b = len(ka.difference(kb)), len(kb.difference(ka))
+        raise ValueError(f"runs cover different rows ({only_a} only in A, {only_b} only in B): "
+                         "re-run both on the same data")
+    df = a.merge(b[[*RUN_KEYS, "pred_lgbm", "in_contention"]], on=RUN_KEYS, suffixes=("_a", "_b"),
+                 validate="one_to_one")
+    if not (df["in_contention_a"] == df["in_contention_b"]).all():
+        raise ValueError("runs disagree on which players are in contention: different feature data")
+    df["in_contention"] = df.pop("in_contention_a")
+    df = df.drop(columns="in_contention_b")
+    df["mins_last3"] = df["in_contention"].astype(float)  # gw_bootstrap's contention mask reads this
+    return df

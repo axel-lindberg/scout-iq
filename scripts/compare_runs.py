@@ -17,15 +17,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import pandas as pd  # noqa: E402
 
-from scout_iq.evaluate import gw_bootstrap  # noqa: E402
+from scout_iq.evaluate import RUN_KEYS, gw_bootstrap, paired_runs  # noqa: E402
 from scout_iq.features import TARGET  # noqa: E402
-
-KEYS = ["season", "GW", "fixture", "element"]
-
 
 def load(run: Path, season: str) -> pd.DataFrame:
     df = pd.read_parquet(run / f"predictions_{season}.parquet")
-    missing = {*KEYS, "in_contention"} - set(df.columns)
+    missing = {*RUN_KEYS, "in_contention"} - set(df.columns)
     if missing:
         sys.exit(f"{run}: no {sorted(missing)} columns (re-run train_evaluate.py)")
     return df
@@ -38,9 +35,10 @@ def main() -> None:
     ap.add_argument("--season", default="2025-26")
     args = ap.parse_args()
     a, b = load(args.a, args.season), load(args.b, args.season)
-    df = a.merge(b[[*KEYS, "pred_lgbm"]], on=KEYS, suffixes=("_a", "_b"), validate="one_to_one")
-    # gw_bootstrap selects players in contention via mins_last3 > 0.
-    df["mins_last3"] = df["in_contention"].astype(float)
+    try:
+        df = paired_runs(a, b)
+    except ValueError as e:
+        sys.exit(f"{args.a.name} vs {args.b.name}: {e}")
     ci = gw_bootstrap(df, df["pred_lgbm_a"], df["pred_lgbm_b"])
     print(f"{args.a.name} minus {args.b.name}, {args.season}, {len(df):,} rows "
           f"({int(df.in_contention.sum()):,} in contention), mean actual {df[TARGET].mean():.3f}")
