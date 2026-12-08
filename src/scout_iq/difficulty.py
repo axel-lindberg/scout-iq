@@ -65,10 +65,12 @@ def team_matches(history: pd.DataFrame) -> pd.DataFrame:
         return pd.DataFrame(columns=["fixture", "team_id", "opponent_team", "kickoff_time", "was_home", "xg", "xga"])
     t = (history.groupby(["fixture", "team_id"])
          .agg(opponent_team=("opponent_team", "first"), kickoff_time=("kickoff_time", "first"),
-              was_home=("was_home", "first"), xg=("expected_goals", "sum"))
+              was_home=("was_home", "first"), xg=("expected_goals", "sum"),
+              n_xg=("expected_goals", "count"))
          .reset_index())
+    t = t[t.pop("n_xg") > 0]  # xG not recorded (2022-23 before GW16): the match tells us nothing
     against = t[["fixture", "team_id", "xg"]].rename(columns={"team_id": "opponent_team", "xg": "xga"})
-    return t.merge(against, on=["fixture", "opponent_team"], how="left")
+    return t.merge(against, on=["fixture", "opponent_team"], how="inner")
 
 
 def home_factor(matches: pd.DataFrame) -> float:
