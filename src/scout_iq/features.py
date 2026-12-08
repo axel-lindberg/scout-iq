@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 
 from .difficulty import pre_match_strength
+from .priors import BLEND_FEATURES, PRIOR_DEFCON_FEATURES, PRIOR_FEATURES, add_blend_features, add_prior_features
 
 TARGET = "total_points"
 
@@ -156,6 +157,7 @@ def add_position(df: pd.DataFrame) -> pd.DataFrame:
 def build_features(raw: pd.DataFrame) -> pd.DataFrame:
     df = add_position(raw)
     df = add_player_features(df)
+    df = add_blend_features(add_prior_features(df))
     df = add_team_features(df)
     return df.sort_values(["kickoff_time", "fixture", "element"]).reset_index(drop=True)
 
@@ -184,8 +186,19 @@ DEFCON_MODES = ("off", "features", "split")
 DEFAULT_DEFCON_MODE = "split"
 
 
+# Player priors from earlier seasons (priors.py): none, the prior columns, or those plus season
+# averages shrunk toward the prior (`*_blend`).
+PRIOR_MODES = {
+    "off": [],
+    "raw": PRIOR_FEATURES,
+    "blend": PRIOR_FEATURES + BLEND_FEATURES,
+}
+DEFAULT_PRIORS = "off"
+
+
 def feature_columns(df: pd.DataFrame, ownership: str = DEFAULT_OWNERSHIP,
-                    venue: str = DEFAULT_VENUE, defcon: bool = DEFAULT_DEFCON) -> list[str]:
+                    venue: str = DEFAULT_VENUE, defcon: bool = DEFAULT_DEFCON,
+                    priors: str = DEFAULT_PRIORS) -> list[str]:
     """Columns a model is allowed to use (all known before kickoff)."""
     cols = ["n_prev", "value", "was_home", *OWNERSHIP_FEATURES[ownership], "played60_rate5"]
     cols += [c for c in df.columns if any(c.startswith(f"{s}_last") for s in PLAYER_STATS)]
@@ -194,7 +207,10 @@ def feature_columns(df: pd.DataFrame, ownership: str = DEFAULT_OWNERSHIP,
                                                     "opp_gf_", "opp_ga_", "opp_xg_", "opp_xgc_"))
              and c.endswith("_last5")]
     cols += VENUE_FEATURES[venue]
+    cols += PRIOR_MODES[priors]
     if defcon:
         cols += DEFCON_FEATURES
+        if priors != "off":
+            cols += PRIOR_DEFCON_FEATURES
     cols += [f"pos_{p}" for p in POSITIONS]
     return list(dict.fromkeys(cols))
