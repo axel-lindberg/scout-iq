@@ -181,7 +181,7 @@ DEFAULT_DEFCON = False
 # How the model handles DEFCON points: ignore them, DEFCON features in the one model, or SplitModel
 # (model.py): points without DEFCON + 2 x P(threshold) from a classifier on DEFCON seasons only.
 DEFCON_MODES = ("off", "features", "split")
-DEFAULT_DEFCON_MODE = "off"
+DEFAULT_DEFCON_MODE = "split"
 
 
 def feature_columns(df: pd.DataFrame, ownership: str = DEFAULT_OWNERSHIP,
