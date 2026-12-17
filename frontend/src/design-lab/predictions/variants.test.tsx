@@ -8,6 +8,8 @@ import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { comparison, PLAYERS, predictions, status } from "../../test/fixtures";
 import { mockApi } from "../../test/mockApi";
+import { playerOptions } from "../../test/teamFixtures";
+import { fold } from "./shared/search";
 import { VariantA } from "./VariantA";
 import { VariantB } from "./VariantB";
 import { VariantC } from "./VariantC";
@@ -66,5 +68,47 @@ describe.each(VARIANTS)("variant %s", (_, Page) => {
     await waitFor(() => {
       expect(calls.callsTo("/api/compare")).toHaveLength(1);
     });
+  });
+});
+
+describe("variant C player search", () => {
+  it("finds players outside the top 30 by name, ignoring accents and case", async () => {
+    mockApi({
+      "GET /api/status": status(),
+      "GET /api/predictions": predictions(),
+      "GET /api/players": playerOptions(),
+    });
+    const user = renderVariant(VariantC);
+    await screen.findAllByText("Haaland");
+    await user.type(screen.getByRole("searchbox", { name: "Search players" }), "ÖDEG");
+    expect(await screen.findByText("1 match")).toBeInTheDocument();
+    expect(screen.getAllByText("Odegaard").length).toBeGreaterThan(0);
+    expect(screen.queryByRole("checkbox", { name: "Select Haaland to compare" })).not.toBeInTheDocument();
+  });
+
+  it("applies the position filter to the search too", async () => {
+    mockApi({
+      "GET /api/status": status(),
+      "GET /api/predictions": predictions(),
+      "GET /api/players": playerOptions(),
+    });
+    const user = renderVariant(VariantC);
+    await screen.findAllByText("Haaland");
+    await user.type(screen.getByRole("searchbox", { name: "Search players" }), "sa"); // Saka, Saliba, Isak...
+    expect(await screen.findByText(/^\d+ matches$/)).toBeInTheDocument();
+    await user.click(within(screen.getByRole("group", { name: "Position" })).getByRole("button", { name: "DEF" }));
+    // Saliba (DEF) stays, Saka (MID) goes.
+    await waitFor(() => {
+      expect(screen.queryByText("Saka")).not.toBeInTheDocument();
+    });
+    expect(screen.getAllByText("Saliba").length).toBeGreaterThan(0);
+  });
+});
+
+describe("fold", () => {
+  it("drops accents and case", () => {
+    expect(fold("Ødegaard")).toBe("odegaard");
+    expect(fold("Groß")).toBe("gross");
+    expect(fold("  Gyökeres ")).toBe("gyokeres");
   });
 });

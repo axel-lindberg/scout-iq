@@ -3,20 +3,31 @@
  * on the right (inline under the row on phones) with the expected points front and centre, the
  * news, and each of the next five gameweeks as a row with its fixture and a bar.
  */
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { Player } from "../../../api/endpoints";
+import { useComparison } from "../../../api/queries";
 import { AvailabilityBadge } from "../../../components/AvailabilityBadge";
 import { Shirt } from "../../../components/Shirt";
 import { ComparePanel } from "../../../features/compare/ComparePanel";
 import { availability } from "../../../lib/format";
 import { NOTE, perGw, useDifficulty, useModelStats, useTeamCodes, type Difficulty } from "../shared/data";
+import { isApproximate, usePlayerSearch } from "../shared/search";
 import { Chat, CompareCheck, FilterBar, FixtureTags, PlayerTags, SectionHead, Status, Tag } from "../shared/ui";
 import { HORIZON, MAX_COMPARE, usePredictionsState, type PredictionsState } from "../shared/usePredictionsState";
 import "./layout.css";
 
 type TeamCode = (team: string) => number | null;
 
-function Detail({ p, rank, s, difficulty, teamCode }: { p: Player; rank: number; s: PredictionsState; difficulty: Difficulty; teamCode: TeamCode }) {
+/** A search hit that isn't fit only knows "doubtful"/"out": fetch its exact chance and news. */
+function useExact(p: Player): Player {
+  const approx = isApproximate(p);
+  const { data } = useComparison(approx ? [p.full_name] : null);
+  const exact = data?.players.find((x) => x.full_name === p.full_name);
+  return exact ? { ...p, chance_of_playing: exact.chance_of_playing, status: exact.status, news: exact.news } : p;
+}
+
+function Detail({ p: shown, rank, s, difficulty, teamCode }: { p: Player; rank: number; s: PredictionsState; difficulty: Difficulty; teamCode: TeamCode }) {
+  const p = useExact(shown);
   const xs = perGw(p, s.gameweeks);
   const max = Math.max(1, ...xs);
   const selected = s.isSelected(p.full_name);
@@ -98,9 +109,7 @@ function Row({ p, rank, s, active, open, onShow, difficulty, teamCode }: { p: Pl
       <CompareCheck p={p} s={s} />
       <button type="button" aria-pressed={active} aria-expanded={open} onClick={onShow} className="flex min-w-0 flex-1 items-center gap-4 py-4 text-left">
         <span className={`ui-num w-6 text-right text-[14px] ${active ? "text-(--text-3) lg:text-(--accent-color)" : "text-(--text-3)"}`}>{rank}</span>
-        <span className="grid size-11 shrink-0 place-items-center rounded-full bg-(--surface-2)">
-          <Shirt teamCode={teamCode(p.team)} isGoalkeeper={p.position === "GK"} size={30} />
-        </span>
+        <Shirt teamCode={teamCode(p.team)} isGoalkeeper={p.position === "GK"} size={34} className="shrink-0" />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[16px] font-semibold tracking-[-0.01em]">{p.name}</span>
           <span className="mt-1.5 flex flex-wrap gap-1">
@@ -109,13 +118,42 @@ function Row({ p, rank, s, active, open, onShow, difficulty, teamCode }: { p: Pl
           </span>
         </span>
         {availability(p) !== "fit" && (
-          <span className="ui-num text-[13px] text-warn">{p.chance_of_playing}%</span>
+          <span className={`ui-num text-[13px] ${availability(p) === "out" ? "text-bad" : "text-warn"}`}>
+            {isApproximate(p) ? p.status : `${p.chance_of_playing}%`}
+          </span>
         )}
         <span className="text-right">
           <span className="ui-xpts block text-(length:--c-row-xpts)">{value.toFixed(1)}</span>
           <span className="ui-caption">{horizon ? `${HORIZON} GWs` : "xPts"}</span>
         </span>
       </button>
+    </div>
+  );
+}
+
+function SearchBox({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const id = useId();
+  return (
+    <div className="relative w-full sm:w-[300px]">
+      <label htmlFor={id} className="sr-only">
+        Search players
+      </label>
+      <svg aria-hidden="true" viewBox="0 0 20 20" className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-(--text-3)">
+        <circle cx="8.5" cy="8.5" r="5.75" fill="none" stroke="currentColor" strokeWidth="1.75" />
+        <path d="M13 13l4 4" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
+      </svg>
+      <input
+        id={id}
+        type="search"
+        autoComplete="off"
+        spellCheck={false}
+        placeholder="Search players"
+        className="ui-input w-full pl-10"
+        value={value}
+        onChange={(e) => {
+          onChange(e.target.value);
+        }}
+      />
     </div>
   );
 }
@@ -149,13 +187,54 @@ export function VariantC() {
   // The player shown in detail: the first one until another is picked. On phones the detail opens
   // under the row only once a row is tapped (tap again to close).
   const [activeName, setActiveName] = useState<string | null>(null);
-  const activeIndex = Math.max(0, s.players.findIndex((p) => p.full_name === activeName));
-  const active = s.players[activeIndex];
+  const [query, setQuery] = useState("");
+  const search = usePlayerSearch(query, s.filters);
+  // A search lists every matching player (not just the top 30); otherwise the predictions as before.
+  const players = search.hits ? search.hits.players : s.players;
+  const activeIndex = Math.max(0, players.findIndex((p) => p.full_name === activeName));
+  const active = players[activeIndex];
   const m = useModelStats();
+  const count = search.hits
+    ? `${search.hits.total} ${search.hits.total === 1 ? "match" : "matches"}${search.hits.total > search.hits.players.length ? `, top ${search.hits.players.length} shown` : ""}`
+    : m
+      ? `Gameweek ${m.gameweek} · ${s.players.length} players`
+      : undefined;
+
+  const list = (
+    <div className="grid items-start gap-10 lg:grid-cols-[minmax(0,1fr)_var(--c-detail-width)]">
+      <ol aria-labelledby="c-title" className="-mx-3 flex flex-col">
+        {players.map((p, i) => (
+          <li key={`${p.full_name}-${p.team}`} className="border-b border-(--divider) py-1 last:border-0">
+            <Row
+              p={p}
+              rank={i + 1}
+              s={s}
+              active={i === activeIndex}
+              open={p.full_name === activeName}
+              difficulty={difficulty}
+              teamCode={teamCode}
+              onShow={() => {
+                setActiveName(activeName === p.full_name ? null : p.full_name);
+              }}
+            />
+            {p.full_name === activeName && (
+              <div className="px-3 pt-2 pb-4 lg:hidden">
+                <Detail p={p} rank={i + 1} s={s} difficulty={difficulty} teamCode={teamCode} />
+              </div>
+            )}
+          </li>
+        ))}
+      </ol>
+      <aside aria-label="Selected player" className="hidden flex-col gap-4 lg:sticky lg:top-6 lg:flex">
+        {active && <Detail p={active} rank={activeIndex + 1} s={s} difficulty={difficulty} teamCode={teamCode} />}
+        <ModelTile />
+      </aside>
+    </div>
+  );
 
   return (
     <div className="pt-14 pb-24">
-      <SectionHead title="Expected points" id="c-title" count={m ? `Gameweek ${m.gameweek} · ${s.players.length} players` : undefined}>
+      <SectionHead title="Expected points" id="c-title" count={count}>
         {s.selected.length > 0 && (
           <button type="button" className="ui-caption hover:text-(--text)" onClick={s.clearSelection}>
             Clear {s.selected.length}
@@ -165,7 +244,10 @@ export function VariantC() {
           {s.canCompare ? `Compare ${s.selected.length}` : "Compare"}
         </button>
       </SectionHead>
-      <FilterBar s={s} className="py-6" />
+      <div className="flex flex-col gap-3 py-6">
+        <SearchBox value={query} onChange={setQuery} />
+        <FilterBar s={s} />
+      </div>
       <p className="sr-only" aria-live="polite">
         {s.selectionFull ? `${MAX_COMPARE} players selected, the most you can compare.` : ""}
       </p>
@@ -180,37 +262,19 @@ export function VariantC() {
           />
         </div>
       )}
-      <Status s={s}>
-        <div className="grid items-start gap-10 lg:grid-cols-[minmax(0,1fr)_var(--c-detail-width)]">
-          <ol aria-labelledby="c-title" className="-mx-3 flex flex-col">
-            {s.players.map((p, i) => (
-              <li key={`${p.full_name}-${p.team}`} className="border-b border-(--divider) py-1 last:border-0">
-                <Row
-                  p={p}
-                  rank={i + 1}
-                  s={s}
-                  active={i === activeIndex}
-                  open={p.full_name === activeName}
-                  difficulty={difficulty}
-                  teamCode={teamCode}
-                  onShow={() => {
-                    setActiveName(activeName === p.full_name ? null : p.full_name);
-                  }}
-                />
-                {p.full_name === activeName && (
-                  <div className="px-3 pt-2 pb-4 lg:hidden">
-                    <Detail p={p} rank={i + 1} s={s} difficulty={difficulty} teamCode={teamCode} />
-                  </div>
-                )}
-              </li>
-            ))}
-          </ol>
-          <aside aria-label="Selected player" className="hidden flex-col gap-4 lg:sticky lg:top-6 lg:flex">
-            {active && <Detail p={active} rank={activeIndex + 1} s={s} difficulty={difficulty} teamCode={teamCode} />}
-            <ModelTile />
-          </aside>
-        </div>
-      </Status>
+      {search.searching ? (
+        search.hits === null ? (
+          <p className="py-20 text-center text-[15px] text-(--text-3)" role={search.error ? "alert" : undefined}>
+            {search.error ? `Couldn't search players: ${search.error.message}` : "Searching…"}
+          </p>
+        ) : players.length === 0 ? (
+          <p className="py-20 text-center text-[15px] text-(--text-3)">No players match “{query.trim()}” with these filters.</p>
+        ) : (
+          list
+        )
+      ) : (
+        <Status s={s}>{list}</Status>
+      )}
       <p className="ui-caption mt-8 max-w-[80ch] leading-[1.6] font-normal">{NOTE}</p>
       <div className="mt-8 lg:hidden">
         <ModelTile />
