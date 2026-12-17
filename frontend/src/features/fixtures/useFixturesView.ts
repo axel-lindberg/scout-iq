@@ -18,7 +18,9 @@ export function useFixturesView() {
   };
   const teams = useMemo(() => q.data?.teams ?? [], [q.data]);
   const known = new Set(teams.map((t) => t.short_name));
-  const selected = view.teams === null ? null : view.teams.filter((t) => known.has(t));
+  // No known club in the URL (an old link, ?teams=) means every team, not an empty table.
+  const chosen = view.teams?.filter((t) => known.has(t)) ?? [];
+  const selected = chosen.length === 0 ? null : chosen;
   const sorted = sortByRun(teams, view.mode, view.order);
   const cuts = cutsFor(teams, view.mode);
   const rows = sorted.filter((t) => selected === null || selected.includes(t.short_name));

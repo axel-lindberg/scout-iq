@@ -29,13 +29,16 @@ export function PredictionsPanel() {
   const fixtureTags = useFixtureTags();
   const teamCode = useTeamCodes();
   const compareButton = useRef<HTMLButtonElement>(null);
-  // The player in the detail card: the first one until another is picked. On phones the detail
-  // opens under a row only once it's tapped (tap again to close).
-  const [activeName, setActiveName] = useState<string | null>(null);
+  // The player in the side card (wide screens): the first one until another is picked. On phones
+  // the detail opens under a row once it's tapped, and a second tap closes it.
+  const [cardName, setCardName] = useState<string | null>(null);
+  const [openName, setOpenName] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const search = usePlayerSearch(query, s.filters);
   const players = search.hits ? search.hits.players : s.players;
-  const activeIndex = Math.max(0, players.findIndex((p) => p.full_name === activeName));
+  // Search hits carry /api/players' gameweeks, so they keep their fixtures even if predictions fail.
+  const sv = search.hits && search.gameweeks.length > 0 ? { ...s, gameweeks: search.gameweeks } : s;
+  const activeIndex = Math.max(0, players.findIndex((p) => p.full_name === cardName));
   const active = players[activeIndex];
 
   const count = search.hits
@@ -52,25 +55,26 @@ export function PredictionsPanel() {
             <PlayerRow
               p={p}
               rank={i + 1}
-              s={s}
+              s={sv}
               active={i === activeIndex}
-              open={p.full_name === activeName}
+              open={p.full_name === openName}
               fixtureTags={fixtureTags}
               teamCode={teamCode}
               onShow={() => {
-                setActiveName(activeName === p.full_name ? null : p.full_name);
+                setCardName(p.full_name);
+                setOpenName(openName === p.full_name ? null : p.full_name);
               }}
             />
-            {p.full_name === activeName && (
+            {p.full_name === openName && (
               <div className="px-3 pt-2 pb-4 lg:hidden">
-                <PlayerDetail p={p} rank={i + 1} s={s} fixtureTags={fixtureTags} teamCode={teamCode} />
+                <PlayerDetail p={p} rank={i + 1} s={sv} fixtureTags={fixtureTags} teamCode={teamCode} />
               </div>
             )}
           </li>
         ))}
       </ol>
       <aside aria-label="Selected player" className="hidden lg:sticky lg:top-6 lg:block">
-        {active && <PlayerDetail p={active} rank={activeIndex + 1} s={s} fixtureTags={fixtureTags} teamCode={teamCode} />}
+        {active && <PlayerDetail p={active} rank={activeIndex + 1} s={sv} fixtureTags={fixtureTags} teamCode={teamCode} />}
       </aside>
     </div>
   );

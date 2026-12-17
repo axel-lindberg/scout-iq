@@ -466,6 +466,20 @@ describe("my team page", () => {
       expect(JSON.parse(window.localStorage.getItem("scout-iq.team") ?? "{}")).toMatchObject({ plan: null });
     });
 
+    it("keeps a lineup change made during a transfer that is then undone", async () => {
+      const { user } = await loaded();
+      await user.click(screen.getByRole("button", { name: "Remove Semenyo" }));
+      await user.click(within(screen.getByRole("list", { name: "MIDs to buy" })).getByRole("button", { name: "Buy Mbeumo" }));
+      await user.click(screen.getByRole("button", { name: "Select Mbeumo" }));
+      await user.click(screen.getByRole("button", { name: "Select Rudoni" })); // Mbeumo to the bench
+      await user.click(screen.getByRole("button", { name: "Remove Mbeumo" }));
+      await user.click(within(screen.getByRole("list", { name: "MIDs to buy" })).getByRole("button", { name: "Buy Semenyo" }));
+      // The squad is the saved one again, with Semenyo on the bench and Rudoni starting: kept.
+      expect(screen.getByRole("listitem", { name: /^Semenyo, bench/ })).toBeInTheDocument();
+      expect(screen.queryByText(/Unsaved changes/)).not.toBeInTheDocument();
+      expect(stored().plan.lineups["11"]?.bench).toContain(23);
+    });
+
     it("tries a suggested transfer on the pitch", async () => {
       const { user } = await loaded();
       await user.click(

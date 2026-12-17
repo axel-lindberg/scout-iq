@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { json, mockApi } from "../../test/mockApi";
 import { PLAYERS, predictions, status } from "../../test/fixtures";
+import { fixtures } from "../../test/fixtureDifficulty";
 import { renderApp } from "../../test/render";
 import { playerOptions } from "../../test/teamFixtures";
 import { fold } from "./search";
@@ -52,6 +53,17 @@ describe("predictions list", () => {
     expect(card()).toHaveAccessibleName("Saka details");
     expect(card()).toHaveTextContent("Hamstring - 75% chance of playing");
     expect(within(card()).getByText("75% · doubtful")).toBeInTheDocument();
+  });
+
+  it("keeps the shown player in the card when its row is clicked again", async () => {
+    mockApi({ "GET /api/status": status(), "GET /api/predictions": predictions() });
+    const { user } = renderApp();
+    await screen.findByRole("checkbox", { name: "Select Haaland to compare" });
+    const palmer = within(list()).getAllByRole("button").find((b) => b.textContent.includes("Palmer"));
+    if (!palmer) throw new Error("no row");
+    await user.click(palmer);
+    await user.click(palmer);
+    expect(card()).toHaveAccessibleName("Palmer details");
   });
 
   it("can add the shown player to the comparison from the card", async () => {
@@ -199,6 +211,30 @@ describe("player search", () => {
       expect(rowNames().some((n) => n.includes("Saka"))).toBe(false);
     });
     expect(rowNames().some((n) => n.includes("Saliba"))).toBe(true);
+  });
+
+  it("matches the team filter like the list does: short name or part of the club name", async () => {
+    mockApi({
+      "GET /api/status": status(),
+      "GET /api/predictions": predictions(),
+      "GET /api/players": playerOptions(),
+      "GET /api/fixtures": fixtures(), // club names: "ARS United", "LIV United", ...
+    });
+    const { user } = renderApp();
+    await screen.findByRole("checkbox", { name: "Select Haaland to compare" });
+    await user.type(screen.getByRole("textbox", { name: "Team" }), "united");
+    await user.type(screen.getByRole("searchbox", { name: "Search players" }), "saka");
+    expect(await screen.findByText("1 match")).toBeInTheDocument();
+    expect(rowNames()[0]).toContain("Saka");
+  });
+
+  it("keeps search results' fixtures when the predictions fail", async () => {
+    mockApi({ "GET /api/status": status(), "GET /api/predictions": json(500, { detail: "Model missing." }), "GET /api/players": playerOptions() });
+    const { user } = renderApp();
+    await screen.findByText(/Model missing/);
+    await user.type(screen.getByRole("searchbox", { name: "Search players" }), "saka");
+    expect(await screen.findByText("1 match")).toBeInTheDocument();
+    expect(within(card()).getByRole("list", { name: "Next 5 gameweeks" })).toBeInTheDocument();
   });
 
   it("folds accents and case", () => {

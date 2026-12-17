@@ -127,8 +127,8 @@ export function usePlan({ team, players, gameweeks, initials, initialAdjust, gwI
   const saveProblem = problemIn(gwIdx) ?? problems[0] ?? null;
 
   /**
-   * Save lineups right away: every gameweek whose squad is still the saved one takes its new lineup;
-   * a gameweek with unsaved transfers keeps its saved lineup until Save.
+   * Save lineups right away: every gameweek whose squad is (again) the saved one takes its new
+   * lineup; a gameweek with unsaved transfers keeps its saved lineup until Save.
    */
   const persistLineups = (ds: readonly Draft[]) => {
     const saved = gameweeks.map((_, k) => {
@@ -140,6 +140,9 @@ export function usePlan({ team, players, gameweeks, initials, initialAdjust, gwI
     const all = saved as Lineup[];
     const first = all[0];
     if (!first) return;
+    // Nothing to write when every gameweek's lineup is already stored (e.g. a transfer alone).
+    const stored = gameweeks.map((g, k) => team.plan?.lineups?.[String(g)] ?? lineupOf(initials[k] ?? initials[0]));
+    if (JSON.stringify(stored) === JSON.stringify(all)) return;
     const base = team.plan ?? {
       playerIds: team.playerIds,
       transfers: 0,
@@ -159,7 +162,8 @@ export function usePlan({ team, players, gameweeks, initials, initialAdjust, gwI
     const ds = carryForward(drafts, gwIdx, next, positionOf);
     setDrafts(ds);
     setMessage(null);
-    if (sameSquad(next, draft)) persistLineups(ds);
+    // Every edit: a transfer undone puts the squad back, and its lineup must then be kept too.
+    persistLineups(ds);
   };
   const goTo = (k: number) => {
     setGwIdx(Math.min(gameweeks.length - 1, Math.max(0, k)));

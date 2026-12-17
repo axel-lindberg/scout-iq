@@ -8,7 +8,7 @@
  */
 import { useMemo } from "react";
 import type { Player, PlayerOption } from "../../api/endpoints";
-import { usePlayers } from "../../api/queries";
+import { useFixtures, usePlayers } from "../../api/queries";
 import { TOP_N, type FilterValues } from "./filterValues";
 
 const approximate = new WeakSet<Player>();
@@ -54,6 +54,15 @@ function toPlayer(o: PlayerOption, gameweeks: readonly number[]): Player {
   return p;
 }
 
+/**
+ * The team filter as the backend applies it (`tools.get_predictions`): the exact short name, or any
+ * part of the full club name ("Arsenal", "United"). `names` maps short name -> full name.
+ */
+export function teamMatches(short: string, filter: string, names: ReadonlyMap<string, string>): boolean {
+  const t = filter.trim().toLowerCase();
+  return !t || short.toLowerCase() === t || (names.get(short)?.toLowerCase().includes(t) ?? false);
+}
+
 export function matches(o: Pick<PlayerOption, "name" | "full_name">, query: string): boolean {
   const q = fold(query);
   return fold(o.name).includes(q) || fold(o.full_name).includes(q);
@@ -62,21 +71,22 @@ export function matches(o: Pick<PlayerOption, "name" | "full_name">, query: stri
 /** Players whose name matches `query`, ranked like the table; null when there is no query. */
 export function usePlayerSearch(query: string, filters: FilterValues, maxHits = TOP_N) {
   const { data, isPending, error } = usePlayers(true);
+  const clubs = useFixtures().data?.teams;
+  const names = useMemo(() => new Map((clubs ?? []).map((t) => [t.short_name, t.name])), [clubs]);
   const hits = useMemo(() => {
     if (query.trim().length < 2 || !data) return null;
     const price = Number(filters.maxPrice);
-    const team = filters.team.trim().toLowerCase();
     const found = data.players
       .filter((o) => matches(o, query))
       .filter((o) => !filters.position || o.position === filters.position)
       .filter((o) => !(filters.maxPrice.trim() && Number.isFinite(price) && price > 0) || o.price <= price)
-      .filter((o) => !team || o.team.toLowerCase().startsWith(team))
+      .filter((o) => teamMatches(o.team, filters.team, names))
       .sort((a, b) =>
         filters.rankBy === "horizon"
           ? b.expected_points_horizon_adjusted - a.expected_points_horizon_adjusted
           : (b.expected_points[0] ?? 0) - (a.expected_points[0] ?? 0),
       );
     return { total: found.length, players: found.slice(0, maxHits).map((o) => toPlayer(o, data.gameweeks)) };
-  }, [data, query, filters, maxHits]);
-  return { hits, searching: query.trim().length >= 2, isPending, error };
+  }, [data, query, filters, maxHits, names]);
+  return { hits, gameweeks: data?.gameweeks ?? [], searching: query.trim().length >= 2, isPending, error };
 }

@@ -92,6 +92,13 @@ describe("fixtures page", () => {
     expect(screen.getByRole("button", { name: "Teams: 2 teams" })).toBeInTheDocument();
   });
 
+  it("shows every team when the URL names no known club", async () => {
+    setup("/fixtures?teams=XYZ");
+    await screen.findByRole("table");
+    expect(teamRows()).toHaveLength(4);
+    expect(screen.getByRole("button", { name: "Teams: All teams" })).toBeInTheDocument();
+  });
+
   it("is in the header navigation", async () => {
     const { user, router } = setup("/");
     await user.click(await screen.findByRole("link", { name: "Fixtures" }));
