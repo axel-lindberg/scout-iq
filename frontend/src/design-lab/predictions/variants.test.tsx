@@ -10,10 +10,12 @@ import { comparison, PLAYERS, predictions, status } from "../../test/fixtures";
 import { mockApi } from "../../test/mockApi";
 import { VariantA } from "./VariantA";
 import { VariantB } from "./VariantB";
+import { VariantC } from "./VariantC";
 
 const VARIANTS = [
   ["A", VariantA],
   ["B", VariantB],
+  ["C", VariantC],
 ] as const;
 
 function renderVariant(Page: () => React.JSX.Element) {

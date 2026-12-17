@@ -1,0 +1,66 @@
+/*
+ * Variant C, matchday cards. Light page under a dark "floodlit" hero; condensed display type,
+ * a volt accent for the headline numbers, a colour per position, big rounded cards.
+ */
+html[data-variant="c"] {
+  --bg: #f2f3ee;
+  --surface: #ffffff;
+  --surface-2: #ebede5;
+  --ink: #0d1b14;
+  --muted: #5b655e;
+  --line: #dde1d6;
+  --accent: #0f5c3f;
+  --accent-strong: #0a4630;
+  --accent-soft: #e1f0e8;
+  --on-accent: #ffffff;
+  color-scheme: light;
+
+  --c-night: #0d1b14;
+  --c-night-2: #16291f;
+  --c-volt: #c8f031;
+  --c-on-volt: #0d1b14;
+  --c-pos-gk: #f2b705;
+  --c-pos-def: #16a765;
+  --c-pos-mid: #2f7deb;
+  --c-pos-fwd: #e5484d;
+  --c-display: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --c-radius-xl: 28px;
+  --c-radius: 18px;
+  --c-radius-sm: 10px;
+  --c-gap: 16px;
+}
+/* The shared header turns into a dark matchday bar. */
+html[data-variant="c"] header {
+  color: var(--ink);
+  --surface: #0d1b14;
+  --ink: #ffffff;
+  --muted: #a7b6ac;
+  --line: #0d1b14;
+  --accent: #c8f031;
+  --accent-strong: #c8f031;
+  --accent-soft: rgb(200 240 49 / 0.14);
+}
+.c-press {
+  transition: transform 100ms ease-out, background-color 150ms, box-shadow 150ms;
+}
+.c-press:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.c-card {
+  transition: transform 160ms ease-out, box-shadow 160ms ease-out;
+}
+.c-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 30px rgb(13 27 20 / 0.12);
+}
+.c-hero {
+  background:
+    radial-gradient(120% 90% at 85% -10%, rgb(200 240 49 / 0.18), transparent 55%),
+    radial-gradient(80% 80% at 0% 110%, rgb(22 167 101 / 0.25), transparent 60%),
+    var(--c-night);
+}
+@media (prefers-reduced-motion: reduce) {
+  .c-card:hover {
+    transform: none;
+  }
+}
