@@ -1,87 +1,69 @@
 import { useId } from "react";
-import { HORIZON, POSITIONS, type FilterValues } from "./filterValues";
+import { Segmented } from "../../components/ui/Segmented";
+import { HORIZON, POSITIONS } from "./filterValues";
+import type { PredictionsState } from "./usePredictionsState";
 
-interface Props {
-  values: FilterValues;
-  onChange: (values: FilterValues) => void;
-}
+const POSITION_OPTIONS = [{ value: "", label: "All" }, ...POSITIONS.map((p): { value: string; label: string } => ({ value: p, label: p }))];
+const RANK_OPTIONS = [
+  { value: "next", label: "Next GW" },
+  { value: "horizon", label: `Next ${HORIZON}` },
+] as const;
 
-export function Filters({ values, onChange }: Props) {
+/** Position and rank as segmented pills, then max price and team as small pill inputs. */
+export function Filters({ s }: { s: PredictionsState }) {
   const id = useId();
-  const set = (patch: Partial<FilterValues>) => {
-    onChange({ ...values, ...patch });
-  };
   return (
-    <div className="flex flex-wrap items-end gap-3" role="group" aria-label="Filters">
-      <div className="flex flex-col gap-1">
-        <label htmlFor={`${id}-pos`} className="text-xs font-medium text-muted">
-          Position
-        </label>
-        <select
-          id={`${id}-pos`}
-          className="field"
-          value={values.position}
-          onChange={(e) => {
-            set({ position: e.target.value });
-          }}
-        >
-          <option value="">All</option>
-          {POSITIONS.map((p) => (
-            <option key={p}>{p}</option>
-          ))}
-        </select>
-      </div>
-      <div className="flex flex-col gap-1">
-        <label htmlFor={`${id}-price`} className="text-xs font-medium text-muted">
-          Max £m
-        </label>
-        <input
-          id={`${id}-price`}
-          className="field w-24 tabular-nums"
-          type="number"
-          inputMode="decimal"
-          min={3.5}
-          max={16}
-          step={0.5}
-          placeholder="any"
-          value={values.maxPrice}
-          onChange={(e) => {
-            set({ maxPrice: e.target.value });
-          }}
-        />
-      </div>
-      <div className="flex flex-col gap-1">
-        <label htmlFor={`${id}-rank`} className="text-xs font-medium text-muted">
-          Rank by
-        </label>
-        <select
-          id={`${id}-rank`}
-          className="field"
-          value={values.rankBy}
-          onChange={(e) => {
-            set({ rankBy: e.target.value === "horizon" ? "horizon" : "next" });
-          }}
-        >
-          <option value="next">Next GW</option>
-          <option value="horizon">Next {HORIZON} GWs</option>
-        </select>
-      </div>
-      <div className="flex flex-col gap-1">
-        <label htmlFor={`${id}-team`} className="text-xs font-medium text-muted">
-          Team
-        </label>
-        <input
-          id={`${id}-team`}
-          className="field w-32"
-          type="text"
-          autoComplete="off"
-          placeholder="e.g. ARS"
-          value={values.team}
-          onChange={(e) => {
-            set({ team: e.target.value });
-          }}
-        />
-      </div>
+    <div role="group" aria-label="Filters" className="flex flex-wrap items-center gap-3">
+      <Segmented
+        label="Position"
+        value={s.filters.position}
+        options={POSITION_OPTIONS}
+        onChange={(position) => {
+          s.setFilter({ position });
+        }}
+      />
+      <Segmented
+        label="Rank by"
+        value={s.filters.rankBy}
+        options={RANK_OPTIONS}
+        onChange={(rankBy) => {
+          s.setFilter({ rankBy });
+        }}
+      />
+      <label htmlFor={`${id}-price`} className="sr-only">
+        Max £m
+      </label>
+      <input
+        id={`${id}-price`}
+        className="ui-input ui-num w-[116px]"
+        type="number"
+        inputMode="decimal"
+        min={3.5}
+        max={16}
+        step={0.5}
+        placeholder="Max £m"
+        value={s.filters.maxPrice}
+        onChange={(e) => {
+          s.setFilter({ maxPrice: e.target.value });
+        }}
+      />
+      <label htmlFor={`${id}-team`} className="sr-only">
+        Team
+      </label>
+      <input
+        id={`${id}-team`}
+        className="ui-input w-[116px]"
+        type="text"
+        autoComplete="off"
+        placeholder="Team"
+        value={s.filters.team}
+        onChange={(e) => {
+          s.setFilter({ team: e.target.value });
+        }}
+      />
+      <span className="ui-caption" aria-live="polite">
+        {s.updating ? "Updating…" : ""}
+      </span>
     </div>
   );
 }

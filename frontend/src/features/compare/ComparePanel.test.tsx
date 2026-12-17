@@ -14,15 +14,15 @@ describe("compare", () => {
       "GET /api/compare": comparison([haaland, saka]),
     });
     const { user } = renderApp();
-    await screen.findByText("Haaland");
+    await screen.findByRole("checkbox", { name: "Select Haaland to compare" });
 
-    const button = screen.getByRole("button", { name: "Compare selected" });
+    const button = screen.getByRole("button", { name: "Compare" });
     expect(button).toBeDisabled();
     await user.click(box("Haaland"));
     expect(button).toBeDisabled();
     await user.click(box("Saka"));
-    expect(screen.getByRole("button", { name: "Compare 2 players" })).toBeEnabled();
-    await user.click(screen.getByRole("button", { name: "Compare 2 players" }));
+    expect(screen.getByRole("button", { name: "Compare 2" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Compare 2" }));
 
     const panel = await screen.findByRole("region", { name: "Comparison" });
     await waitFor(() => {
@@ -43,7 +43,7 @@ describe("compare", () => {
 
     await user.click(within(panel).getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("region", { name: "Comparison" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Compare 2 players" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Compare 2" })).toHaveFocus();
   });
 
   it("shows names the backend found ambiguous or couldn't find", async () => {
@@ -57,31 +57,31 @@ describe("compare", () => {
       }),
     });
     const { user } = renderApp();
-    await screen.findByText("Haaland");
+    await screen.findByRole("checkbox", { name: "Select Haaland to compare" });
     await user.click(box("Haaland"));
     await user.click(box("Gabriel"));
     await user.click(box("Palmer"));
-    await user.click(screen.getByRole("button", { name: "Compare 3 players" }));
+    await user.click(screen.getByRole("button", { name: "Compare 3" }));
 
     const note = await screen.findByRole("status");
     expect(note).toHaveTextContent(
       "“Gabriel” matches several players: Gabriel (ARS, DEF, £6.1m), Gabriel Martinelli (ARS, MID, £7.0m). Not shown.",
     );
     expect(note).toHaveTextContent("Not found: “Cole Palmer” (not in this season's squads).");
-    expect(screen.getAllByRole("article")).toHaveLength(1);
+    expect(within(screen.getByRole("region", { name: "Comparison" })).getAllByRole("article")).toHaveLength(1);
   });
 
   it("allows at most 4 players", async () => {
     mockApi({ "GET /api/status": status(), "GET /api/predictions": predictions() });
     const { user } = renderApp();
-    await screen.findByText("Haaland");
+    await screen.findByRole("checkbox", { name: "Select Haaland to compare" });
     for (const n of ["Haaland", "Saka", "Gabriel", "Palmer"]) await user.click(box(n));
     expect(box("Raya")).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Compare 4 players" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Compare 4" })).toBeEnabled();
     await user.click(box("Palmer"));
     expect(box("Raya")).toBeEnabled();
-    await user.click(screen.getByRole("button", { name: "Clear 3 selected" }));
-    expect(screen.getByRole("button", { name: "Compare selected" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Clear 3" }));
+    expect(screen.getByRole("button", { name: "Compare" })).toBeDisabled();
   });
 
   it("shows a compare error and closes with Escape", async () => {
@@ -91,10 +91,10 @@ describe("compare", () => {
       "GET /api/compare": json(500, { detail: "Internal Server Error" }),
     });
     const { user } = renderApp();
-    await screen.findByText("Haaland");
+    await screen.findByRole("checkbox", { name: "Select Haaland to compare" });
     await user.click(box("Haaland"));
     await user.click(box("Saka"));
-    await user.click(screen.getByRole("button", { name: "Compare 2 players" }));
+    await user.click(screen.getByRole("button", { name: "Compare 2" }));
     expect(await screen.findByText("Couldn't compare players: Internal Server Error")).toBeInTheDocument();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("region", { name: "Comparison" })).not.toBeInTheDocument();

@@ -65,12 +65,12 @@ export function TrendChart({ points, label }: { points: readonly TrendPoint[]; l
             {v}
           </text>
         ))}
-        <path d={area} fill="var(--accent-color)" opacity="0.12" />
+        <path d={area} fill="var(--accent)" opacity="0.12" />
         {hover !== null && <line x1={x(hover)} x2={x(hover)} y1={PAD_TOP - 4} y2={base} stroke="var(--text-3)" strokeWidth="1" />}
-        <path d={line} fill="none" stroke="var(--accent-color)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+        <path d={line} fill="none" stroke="var(--accent)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
         {points.map((p, i) => (
           <g key={p.gameweek}>
-            <circle cx={x(i)} cy={y(p.value)} r={hover === i ? 6 : 4} fill="var(--accent-color)" stroke="var(--surface)" strokeWidth="2" />
+            <circle cx={x(i)} cy={y(p.value)} r={hover === i ? 6 : 4} fill="var(--accent)" stroke="var(--surface)" strokeWidth="2" />
             <text
               x={x(i)}
               y={H - 6}

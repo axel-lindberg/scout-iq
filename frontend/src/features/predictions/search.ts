@@ -7,9 +7,9 @@
  * `approximate` and the detail view fetches the exact figures (`/api/compare`) for one player.
  */
 import { useMemo } from "react";
-import type { Player, PlayerOption } from "../../../api/endpoints";
-import { usePlayers } from "../../../api/queries";
-import type { FilterValues } from "../../../features/predictions/filterValues";
+import type { Player, PlayerOption } from "../../api/endpoints";
+import { usePlayers } from "../../api/queries";
+import { TOP_N, type FilterValues } from "./filterValues";
 
 const approximate = new WeakSet<Player>();
 
@@ -60,7 +60,7 @@ export function matches(o: Pick<PlayerOption, "name" | "full_name">, query: stri
 }
 
 /** Players whose name matches `query`, ranked like the table; null when there is no query. */
-export function usePlayerSearch(query: string, filters: FilterValues, maxHits = 30) {
+export function usePlayerSearch(query: string, filters: FilterValues, maxHits = TOP_N) {
   const { data, isPending, error } = usePlayers(true);
   const hits = useMemo(() => {
     if (query.trim().length < 2 || !data) return null;

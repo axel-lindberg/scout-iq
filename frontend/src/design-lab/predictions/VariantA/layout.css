@@ -1,5 +1,0 @@
-/* Variant A layout tokens (the colours, type and radii all come from shared/theme.css). */
-html[data-variant="a"] {
-  --a-hero-size: clamp(2.75rem, 6vw, 4rem);
-  --a-section-gap: 64px;
-}

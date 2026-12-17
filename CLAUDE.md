@@ -84,19 +84,22 @@ My team: FPL entry endpoints (`fpl_api.fetch_entry_team`) or 15 hand-picked ids 
   (TanStack Query hooks), `schema.gen.ts` (generated, never edit by hand).
 - `app/`: `routes.tsx` (all pages), `Layout.tsx` (header + outlet).
 - `pages/`: `ScoutPage` (predictions + chat), `MyTeamPage` (team + chat), `FixturesPage`, `NotFoundPage`.
-- `features/`: `predictions/`, `compare/`, `chat/`, `fixtures/` (table + `TeamPicker`), `status/`, `team/`
+- `features/`: `predictions/` (ranked list + player card: `PlayerRow`, `PlayerDetail`, `Filters`,
+  `usePredictionsState`, client-side name `search.ts` over `/api/players`), `compare/`, `chat/`, `fixtures/` (table + `TeamPicker`), `status/`, `team/`
   (load by ID, `SquadBuilder`, `Planner` = editable `Pitch` + `PlayerPicker`, `SquadTable`, `Transfers`).
-- `components/` (Card, Tooltip, AvailabilityBadge, `Shirt`), `lib/`: `shirts.ts` (the only shirt URL),
+- `components/` (Card, Tooltip, AvailabilityBadge, `Shirt`; `ui/`: Segmented, Tag/FixtureTags,
+  SectionHead, SearchBox, TrendChart), `lib/`: `shirts.ts` (the only shirt URL),
   `teamStore.ts` (loaded squad + saved plan with a squad/lineup per GW in localStorage; the chat sends
   the first GW's planned squad),
   `squad.ts` (squad rules), `plan.ts` (pure draft logic: slots, swaps, armband, per-GW transfers),
   `difficulty.ts` (5 colour steps (`--fdr-*` tokens, `LEVEL_FILL`), sorting, URL state),
   `grade.ts` (xPts grade: percentile vs players in contention that GW, same 5 colours).
 - `test/`: fixtures, mocked fetch (`mockApi.ts`), `renderApp()`.
-- `design-lab/predictions/` (temporary, dev server only): Predictions page layouts A-C in one Apple-like
-  dark style (`shared/theme.css` tokens + `ui-*` base classes, `shared/ui.tsx`, Inter), switched by a
-  floating pill or `?variant=a|b|c|original`; mounted in `routes.tsx` behind `import.meta.env.DEV` (not in
-  production builds). Removed once a design is chosen.
+- Design system (`styles.css`): Apple-like dark only, Axel's tokens (`--bg` charcoal #141416, `--surface*`,
+  `--border*`, `--text`/`-2`/`-3`/`-tag`, one accent `--accent` #0a84ff), Inter, radii card 28 / tile 24 /
+  media 18 / pill, `ui-*` base classes (card, seg, btn, btn-2, tag, input, section-head, caption, num,
+  xpts, check + 44px `check-hit`, table). Rules: `.claude/skills/apple-design/SKILL.md`. Older classes
+  (`.field`, `.btn`, `.heading`, `--ink`/`--muted`/`--line`) stay for My team and Fixtures until redone.
 
 ## Commands
 
@@ -151,13 +154,13 @@ cd frontend && npm run gen:api       # after changing an API response model
 
 ## Current status
 
-- **In progress: frontend redesign**, one page at a time (Predictions, then My team, then Fixtures), on
-  `design/predictions-exploration` (from `development`); tag `pre-redesign-baseline` = the original UI.
-  Design rules: `.claude/skills/apple-design/SKILL.md`. Round 1 (four styles) was rejected; round 2 = Axel's
-  dark style, three layouts. Next: Axel picks/mixes, then shared tokens
-  + base components (Card, Table, Stat, Badge) replace the old Predictions styling and the lab is deleted.
+- **In progress: frontend redesign**, one page at a time, on `design/predictions-exploration` (from
+  `development`); tag `pre-redesign-baseline` = the original UI. Predictions is done (2026-12-17): top 20
+  list with shirts + player card (xPts, 5-GW trend, fixtures), name search, header logo "ScoutIQ". The
+  explored variants are in git history only. Next: My team, then Fixtures (they use the new tokens but
+  not yet the new layout).
 
-- Predictions cover the next 5 gameweeks (`/api/predictions?horizon=5`, faded columns in the table).
+- Predictions cover the next 5 gameweeks (`/api/predictions?horizon=5`; per-GW rows in the player card).
 - Fixtures page (`/fixtures`): difficulty by Overall/Attack/Defense, sortable, team comparison.
 - My team page + `analyze_my_team` + transfer planner on the pitch (sell ×, buy +, subs, captain,
   Optimise/Save/Reset), all checked on Axel's real team (2026-11-17). Unsaved drafts aren't persisted.
@@ -171,7 +174,7 @@ cd frontend && npm run gen:api       # after changing an API response model
 - Pitch chips: dark name bar (`--chip` token); the fixture/xPts bar coloured by the player's xPts that
   GW vs every player above 0.5 xPts (top 2% / 18% / 50% / 20% / bottom 10%; real cut-offs ~4.3,
   3.1, 1.5, 0.8: dark green ~9 players a GW, by Axel's choice). A blank is bottom 10%.
-- Difficulty/grade colours (both themes, white text): #26462e, #427b50, medium unchanged, #8a4243,
+- Difficulty/grade colours (white text): #26462e, #427b50, medium unchanged, #8a4243,
   #572b2a (Axel's palette, 2026-11-20).
 - GW score strip: each GW's lineup points (minus the hit in GW1) as a % of that GW's perfect team;
   click a score to jump to that GW.
@@ -246,3 +249,6 @@ cd frontend && npm run gen:api       # after changing an API response model
   consistent gain is GW1 (last season's regulars, ~190 rows): RMSE 3.05 -> 2.87-2.97 on 2024-25,
   3.13 -> 2.98 on 2025-26. Price (`value`) already carries most of the prior. Runs in
   `results/experiments/priors_*` (4 seasons, 2025-26) and `p5_*_2425` (with 2022-23, 2024-25).
+- 2026-12-17: Frontend redesign in Axel's Apple-like dark style, dark only (the light theme is gone),
+  chosen from rounds of variants. Predictions lists the top 20 (was 30) since name search reaches every
+  player; the model-evaluation strip left the page (results stay in this file and `results/`).
