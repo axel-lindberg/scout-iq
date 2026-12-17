@@ -1,7 +1,7 @@
 /** Small read-only helpers over the API's Player rows, shared by the variants. */
 import { useMemo } from "react";
 import type { Player } from "../../../api/endpoints";
-import { useFixtures, useStatus } from "../../../api/queries";
+import { useFixtures, usePlayers, useStatus } from "../../../api/queries";
 import { describe, label, levelOf, type Level } from "../../../lib/difficulty";
 
 /** xPts per gameweek in `gameweeks` order (0 for a blank); the next GW falls back to the top-level field. */
@@ -80,3 +80,13 @@ export function useModelStats() {
 
 export const NOTE =
   "xPts = expected points × chance of playing. Typical error is about 1.9 points per player per match, so treat small differences as ties. Later gameweeks use today's form and only change the opponent and venue; a double adds both fixtures, a blank is 0.";
+
+/** Each team's FPL code (for shirts), from the existing `/api/players` hook; null until it loads. */
+export function useTeamCodes() {
+  const { data } = usePlayers(true);
+  return useMemo(() => {
+    const codes = new Map<string, number>();
+    for (const p of data?.players ?? []) if (p.team_code != null) codes.set(p.team, p.team_code);
+    return (team: string): number | null => codes.get(team) ?? null;
+  }, [data]);
+}

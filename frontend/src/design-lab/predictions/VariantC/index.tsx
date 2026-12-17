@@ -6,33 +6,43 @@
 import { useRef, useState } from "react";
 import type { Player } from "../../../api/endpoints";
 import { AvailabilityBadge } from "../../../components/AvailabilityBadge";
+import { Shirt } from "../../../components/Shirt";
 import { ComparePanel } from "../../../features/compare/ComparePanel";
 import { availability } from "../../../lib/format";
-import { NOTE, perGw, useDifficulty, useModelStats, type Difficulty } from "../shared/data";
+import { NOTE, perGw, useDifficulty, useModelStats, useTeamCodes, type Difficulty } from "../shared/data";
 import { Chat, CompareCheck, FilterBar, FixtureTags, PlayerTags, SectionHead, Status, Tag } from "../shared/ui";
 import { HORIZON, MAX_COMPARE, usePredictionsState, type PredictionsState } from "../shared/usePredictionsState";
 import "./layout.css";
 
-function Detail({ p, rank, s, difficulty }: { p: Player; rank: number; s: PredictionsState; difficulty: Difficulty }) {
+type TeamCode = (team: string) => number | null;
+
+function Detail({ p, rank, s, difficulty, teamCode }: { p: Player; rank: number; s: PredictionsState; difficulty: Difficulty; teamCode: TeamCode }) {
   const xs = perGw(p, s.gameweeks);
   const max = Math.max(1, ...xs);
   const selected = s.isSelected(p.full_name);
   return (
     <article aria-label={`${p.name} details`} className="ui-card p-6 sm:p-8">
-      <p className="ui-caption">
-        #{rank} · GW{s.gameweeks[0] ?? ""}
-      </p>
-      <h3 className="mt-2 text-[36px] leading-[1.08] font-bold tracking-[-0.03em]">{p.name}</h3>
-      <p className="mt-3 flex flex-wrap items-center gap-1.5">
-        <PlayerTags p={p} />
-        <Tag>£{p.price.toFixed(1)}m</Tag>
-        <AvailabilityBadge player={p} tooltip={false} />
-      </p>
+      <div className="flex items-center gap-5">
+        <span className="grid size-[104px] shrink-0 place-items-center rounded-(--radius-media) bg-(--surface-2)">
+          <Shirt teamCode={teamCode(p.team)} isGoalkeeper={p.position === "GK"} size={72} />
+        </span>
+        <div className="min-w-0">
+          <p className="ui-caption text-(--accent-color)">
+            #{rank} · GW{s.gameweeks[0] ?? ""}
+          </p>
+          <h3 className="mt-1 truncate text-[34px] leading-[1.08] font-bold tracking-[-0.03em]">{p.name}</h3>
+          <p className="mt-2.5 flex flex-wrap items-center gap-1.5">
+            <PlayerTags p={p} />
+            <Tag>£{p.price.toFixed(1)}m</Tag>
+            <AvailabilityBadge player={p} tooltip={false} />
+          </p>
+        </div>
+      </div>
       {p.news && availability(p) !== "fit" && <p className="mt-3 text-[14px] leading-[1.5] text-(--text-2)">{p.news}</p>}
 
       <div className="mt-8 flex items-end justify-between gap-6">
         <p>
-          <span className="ui-xpts block text-(length:--c-detail-xpts)">{p.expected_points_adjusted.toFixed(1)}</span>
+          <span className="ui-xpts block text-(length:--c-detail-xpts) text-(--accent-color)">{p.expected_points_adjusted.toFixed(1)}</span>
           <span className="ui-caption mt-2 block">Expected points, next GW</span>
         </p>
         {p.expected_points_horizon_adjusted != null && (
@@ -51,7 +61,7 @@ function Detail({ p, rank, s, difficulty }: { p: Player; rank: number; s: Predic
             <span className="ui-caption">GW{gw}</span>
             <FixtureTags tags={difficulty(p, gw, i)} />
             <span className="h-1.5 overflow-hidden rounded-full bg-(--surface-2)" aria-hidden="true">
-              <span className="block h-full rounded-full" style={{ width: `${(100 * (xs[i] ?? 0)) / max}%`, background: i === 0 ? "var(--text)" : "var(--text-3)" }} />
+              <span className="block h-full rounded-full" style={{ width: `${(100 * (xs[i] ?? 0)) / max}%`, background: i === 0 ? "var(--accent-color)" : "var(--text-3)" }} />
             </span>
             <span className="ui-num text-right text-[17px] font-semibold">{(xs[i] ?? 0).toFixed(1)}</span>
           </li>
@@ -61,31 +71,36 @@ function Detail({ p, rank, s, difficulty }: { p: Player; rank: number; s: Predic
       <div className="mt-8 flex flex-wrap gap-3">
         <button
           type="button"
-          className="ui-btn-2"
+          className="ui-btn-2 aria-pressed:border-(--accent-color) aria-pressed:text-(--accent-color)"
           aria-pressed={selected}
           disabled={!selected && s.selectionFull}
           onClick={() => {
             s.toggle(p.full_name, !selected);
           }}
         >
-          {selected ? "Added to compare" : "Add to compare"}
+          {selected ? "✓ Added to compare" : "Add to compare"}
         </button>
       </div>
     </article>
   );
 }
 
-function Row({ p, rank, s, active, onShow, difficulty }: { p: Player; rank: number; s: PredictionsState; active: boolean; onShow: () => void; difficulty: Difficulty }) {
+/** `active`: shown in the side card (wide screens); `open`: detail expanded under the row (phones). */
+function Row({ p, rank, s, active, open, onShow, difficulty, teamCode }: { p: Player; rank: number; s: PredictionsState; active: boolean; open: boolean; onShow: () => void; difficulty: Difficulty; teamCode: TeamCode }) {
   const horizon = s.filters.rankBy === "horizon" && p.expected_points_horizon_adjusted != null;
   const value = horizon ? (p.expected_points_horizon_adjusted ?? 0) : p.expected_points_adjusted;
   return (
     <div
       data-active={active}
-      className="ui-press flex items-center gap-3 rounded-(--radius-media) px-3 transition-colors duration-300 hover:bg-(--surface-hover) data-[active=true]:bg-(--surface-2)"
+      data-open={open}
+      className="ui-press flex items-center gap-3 rounded-(--radius-media) px-3 transition-colors duration-300 hover:bg-(--surface-hover) data-[open=true]:bg-(--accent-color-soft) lg:data-[active=true]:bg-(--accent-color-soft)"
     >
       <CompareCheck p={p} s={s} />
-      <button type="button" aria-pressed={active} onClick={onShow} className="flex min-w-0 flex-1 items-center gap-4 py-4 text-left">
-        <span className="ui-num w-6 text-right text-[14px] text-(--text-3)">{rank}</span>
+      <button type="button" aria-pressed={active} aria-expanded={open} onClick={onShow} className="flex min-w-0 flex-1 items-center gap-4 py-4 text-left">
+        <span className={`ui-num w-6 text-right text-[14px] ${active ? "text-(--text-3) lg:text-(--accent-color)" : "text-(--text-3)"}`}>{rank}</span>
+        <span className="grid size-11 shrink-0 place-items-center rounded-full bg-(--surface-2)">
+          <Shirt teamCode={teamCode(p.team)} isGoalkeeper={p.position === "GK"} size={30} />
+        </span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[16px] font-semibold tracking-[-0.01em]">{p.name}</span>
           <span className="mt-1.5 flex flex-wrap gap-1">
@@ -129,6 +144,7 @@ function ModelTile() {
 export function VariantC() {
   const s = usePredictionsState();
   const difficulty = useDifficulty();
+  const teamCode = useTeamCodes();
   const compareButton = useRef<HTMLButtonElement>(null);
   // The player shown in detail: the first one until another is picked. On phones the detail opens
   // under the row only once a row is tapped (tap again to close).
@@ -174,21 +190,23 @@ export function VariantC() {
                   rank={i + 1}
                   s={s}
                   active={i === activeIndex}
+                  open={p.full_name === activeName}
                   difficulty={difficulty}
+                  teamCode={teamCode}
                   onShow={() => {
                     setActiveName(activeName === p.full_name ? null : p.full_name);
                   }}
                 />
                 {p.full_name === activeName && (
                   <div className="px-3 pt-2 pb-4 lg:hidden">
-                    <Detail p={p} rank={i + 1} s={s} difficulty={difficulty} />
+                    <Detail p={p} rank={i + 1} s={s} difficulty={difficulty} teamCode={teamCode} />
                   </div>
                 )}
               </li>
             ))}
           </ol>
           <aside aria-label="Selected player" className="hidden flex-col gap-4 lg:sticky lg:top-6 lg:flex">
-            {active && <Detail p={active} rank={activeIndex + 1} s={s} difficulty={difficulty} />}
+            {active && <Detail p={active} rank={activeIndex + 1} s={s} difficulty={difficulty} teamCode={teamCode} />}
             <ModelTile />
           </aside>
         </div>

@@ -19,6 +19,11 @@ html[data-theme="lab"] {
   --text-2: #a1a1a6;
   --text-3: #86868b;
   --text-tag: #c7c7cc;
+  /* The one accent: Apple's dark-mode blue. Clear of the green/red fixture tags and the yellow
+     doubt badge, 5.6:1 on black. Used for state and emphasis only, never as a big fill. */
+  --accent-color: #0a84ff;
+  --accent-color-hover: #409cff;
+  --accent-color-soft: rgb(10 132 255 / 0.16);
 
   --font: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   --radius-card: 28px;
@@ -59,7 +64,7 @@ html[data-theme="lab"] body {
   -moz-osx-font-smoothing: grayscale;
 }
 html[data-theme="lab"] :focus-visible {
-  outline-color: var(--text);
+  outline-color: var(--accent-color);
 }
 
 /* Page frame and the shared header. */
@@ -83,7 +88,7 @@ html[data-theme="lab"] .heading {
   letter-spacing: -0.02em;
 }
 html[data-theme="lab"] header:has(nav[aria-label="Pages"]) h1 .text-accent {
-  color: var(--text-3);
+  color: var(--accent-color);
 }
 html[data-theme="lab"] header:has(nav[aria-label="Pages"]) nav {
   background: var(--nav-bg);
@@ -267,7 +272,7 @@ html[data-theme="lab"] header:has(nav[aria-label="Pages"]) nav a[aria-current="p
   content: "";
   width: 9px;
   height: 5px;
-  border: 2px solid #000000;
+  border: 2px solid #ffffff;
   border-top: 0;
   border-right: 0;
   transform: translateY(-1px) rotate(-45deg);
@@ -277,8 +282,8 @@ html[data-theme="lab"] header:has(nav[aria-label="Pages"]) nav a[aria-current="p
   border-color: var(--text-3);
 }
 .ui-check:checked {
-  background: var(--text);
-  border-color: var(--text);
+  background: var(--accent-color);
+  border-color: var(--accent-color);
 }
 .ui-check:checked::after {
   opacity: 1;
