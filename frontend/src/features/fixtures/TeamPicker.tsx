@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Shirt } from "../../components/Shirt";
+import { Badge } from "../../components/Badge";
 import type { FixturesView } from "./useFixturesView";
 
 /**
@@ -53,7 +53,7 @@ export function TeamPicker({ v }: { v: FixturesView }) {
           setOpen((o) => !o);
         }}
       >
-        {only && <Shirt teamCode={only.code} size={20} className="-ml-1 h-auto w-5" />}
+        {only && <Badge teamCode={only.code} size={20} className="-ml-1" />}
         {label}
         <svg aria-hidden="true" viewBox="0 0 12 12" className={`size-3 transition-transform duration-300 ${open ? "rotate-180" : ""}`}>
           <path d="M2.5 4.5L6 8l3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
@@ -87,7 +87,7 @@ export function TeamPicker({ v }: { v: FixturesView }) {
                       toggle(t.short_name);
                     }}
                   >
-                    <Shirt teamCode={t.code} size={24} className="h-auto w-6 shrink-0" />
+                    <Badge teamCode={t.code} size={24} />
                     <span className="min-w-0 flex-1 truncate text-[15px] font-medium">{t.name}</span>
                     <span
                       aria-hidden="true"

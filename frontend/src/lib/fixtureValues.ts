@@ -1,7 +1,7 @@
 /**
  * What each mode measures, in real units: Overall = projected goal difference (xG − xG conceded),
- * Attack = xG, Defence = clean-sheet chance. A run adds them up (a double counts twice, a blank adds
- * nothing): goals, goals and expected clean sheets. Colours rank a fixture against every fixture in
+ * Attack = xG, Defence = clean-sheet chance. A run adds them up (a double counts twice): goal
+ * difference, goals and expected clean sheets. A blank adds nothing, or in Overall the worst fixture. Colours rank a fixture against every fixture in
  * the shown gameweeks: about 10% very easy, 20% easy, 40% medium, 20% hard, 10% very hard.
  */
 import type { FixtureTeam, RatedFixture } from "../api/endpoints";
@@ -10,8 +10,20 @@ import type { Level, Mode, Order } from "./difficulty";
 export const valueOf = (f: RatedFixture, mode: Mode): number =>
   mode === "overall" ? f.xg_for - f.xg_against : mode === "attack" ? f.xg_for : f.cs_chance;
 
-export const runOf = (t: FixtureTeam, mode: Mode): number =>
-  t.gameweeks.reduce((s, c) => s + c.fixtures.reduce((a, f) => a + valueOf(f, mode), 0), 0);
+/**
+ * What a blank gameweek adds to a run. xG and clean sheets: 0, already worse than any match. Goal
+ * difference: 0 would beat a negative fixture, so a blank counts as the worst fixture shown — in
+ * FPL a blank is never better than playing.
+ */
+export function blankValue(teams: readonly FixtureTeam[], mode: Mode): number {
+  if (mode !== "overall") return 0;
+  const xs = teams.flatMap((t) => t.gameweeks.flatMap((c) => c.fixtures.map((f) => valueOf(f, mode))));
+  return xs.length ? Math.min(0, ...xs) : 0;
+}
+
+/** A team's run: its fixtures' values added up (a double counts twice), plus `blank` per blank. */
+export const runOf = (t: FixtureTeam, mode: Mode, blank = 0): number =>
+  t.gameweeks.reduce((s, c) => s + (c.fixtures.length === 0 ? blank : c.fixtures.reduce((a, f) => a + valueOf(f, mode), 0)), 0);
 
 /** "+0.4", "−0.2"; a value that rounds to zero is "0.0", never "−0.0". */
 function signed(x: number, d: number): string {
@@ -56,9 +68,9 @@ export function levelFor(x: number, cuts: readonly number[]): Level {
   return x >= a ? 1 : x >= b ? 2 : x >= c ? 3 : x >= d ? 4 : 5;
 }
 
-export function sortByRun(teams: readonly FixtureTeam[], mode: Mode, order: Order): FixtureTeam[] {
+export function sortByRun(teams: readonly FixtureTeam[], mode: Mode, order: Order, blank = blankValue(teams, mode)): FixtureTeam[] {
   const sign = order === "easiest" ? -1 : 1;
-  return [...teams].sort((a, b) => sign * (runOf(a, mode) - runOf(b, mode)) || a.short_name.localeCompare(b.short_name));
+  return [...teams].sort((a, b) => sign * (runOf(a, mode, blank) - runOf(b, mode, blank)) || a.short_name.localeCompare(b.short_name));
 }
 
 /** The hover text: every number behind the colour. */

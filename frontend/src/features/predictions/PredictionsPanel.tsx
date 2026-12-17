@@ -117,7 +117,7 @@ export function PredictionsPanel() {
         {s.selectionFull ? `${MAX_COMPARE} players selected, the most you can compare.` : ""}
       </p>
       {s.comparing && (
-        <div className="ui-card mb-8 p-7">
+        <div className="ui-card mb-8 p-5 sm:p-6">
           <ComparePanel
             names={s.comparing}
             onClose={() => {

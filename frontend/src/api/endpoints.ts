@@ -45,9 +45,11 @@ export function getPredictions(query: PredictionsQuery, signal?: AbortSignal): P
   return apiFetch<Predictions>(`/api/predictions${queryString(query)}`, { signal: signal ?? null });
 }
 
-export function getComparison(names: readonly string[], signal?: AbortSignal): Promise<Comparison> {
+/** Compare players; `horizon` > 1 adds each one's per-gameweek predictions (for the chart). */
+export function getComparison(names: readonly string[], signal?: AbortSignal, horizon = 5): Promise<Comparison> {
   const q = new URLSearchParams();
   for (const n of names) q.append("names", n);
+  if (horizon > 1) q.set("horizon", String(horizon));
   return apiFetch<Comparison>(`/api/compare?${q.toString()}`, { signal: signal ?? null });
 }
 

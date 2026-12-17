@@ -6,7 +6,7 @@ import { renderApp } from "../../test/render";
 const box = (name: string) => screen.getByRole("checkbox", { name: `Select ${name} to compare` });
 
 describe("compare", () => {
-  it("needs 2 players, compares by full name and shows side-by-side cards", async () => {
+  it("needs 2 players, compares by full name, with a chart and one head-to-head table", async () => {
     const [haaland, saka] = PLAYERS as [(typeof PLAYERS)[0], (typeof PLAYERS)[0]];
     const api = mockApi({
       "GET /api/status": status(),
@@ -30,18 +30,21 @@ describe("compare", () => {
     });
     expect(api.callsTo("/api/compare")[0]?.url.searchParams.getAll("names")).toEqual(["Erling Haaland", "Bukayo Saka"]);
 
-    const card = within(panel).getByRole("article", { name: "Saka" });
-    expect(card).toHaveTextContent("ARS · MID · £10.2m · TOT (A)");
-    expect(card).toHaveTextContent("xPts4.50");
-    expect(card).toHaveTextContent("Avg pts, last 56.40");
-    expect(card).toHaveTextContent("Avg mins, last 388.3");
-    expect(card).toHaveTextContent("Avg xGI, last 50.81");
-    expect(card).toHaveTextContent("Season avg pts5.90");
-    expect(card).toHaveTextContent("75% · doubtful");
-    expect(card).toHaveTextContent("Hamstring - 75% chance of playing");
-    expect(screen.getByRole("heading", { name: "Comparison" })).toHaveFocus();
+    expect(api.callsTo("/api/compare")[0]?.url.searchParams.get("horizon")).toBe("5"); // per-GW for the chart
 
-    await user.click(within(panel).getByRole("button", { name: "Close" }));
+    expect(screen.getByRole("heading", { name: "Comparison" })).toHaveFocus();
+    const sakaHead = within(panel).getByRole("article", { name: "Saka" });
+    expect(sakaHead).toHaveTextContent("ARS · £10.2m");
+    expect(sakaHead).toHaveTextContent("75% · doubtful");
+    // One table, a column per player; the best value in a row is marked.
+    const row = (label: string) => within(within(panel).getByRole("rowheader", { name: label }).closest("tr") as HTMLElement);
+    expect(row("Next GW").getAllByRole("cell").map((c) => c.textContent)).toEqual(["7.1 (best)", "4.5"]);
+    expect(row("Form").getAllByRole("cell").map((c) => c.textContent)).toEqual(["6.4", "6.4"]); // a tie: no mark
+    expect(within(panel).getAllByRole("rowheader").map((h) => h.textContent)).toEqual(["Next GW", "Next 5 GWs", "Per £m", "Form", "Minutes"]);
+    // The chart: a line per player.
+    expect(within(panel).getByRole("group", { name: "Expected points per gameweek: Haaland, Saka" })).toBeInTheDocument();
+
+    await user.click(within(panel).getByRole("button", { name: "Close comparison" }));
     expect(screen.queryByRole("region", { name: "Comparison" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Compare 2" })).toHaveFocus();
   });
