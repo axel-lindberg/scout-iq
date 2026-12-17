@@ -1,0 +1,50 @@
+/* The dev-only switcher. Translucent, floats over the page, out of the way at the bottom left. */
+.lab-switcher {
+  position: fixed;
+  left: 12px;
+  bottom: 12px;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgb(20 20 22 / 0.72);
+  backdrop-filter: blur(16px) saturate(180%);
+  -webkit-backdrop-filter: blur(16px) saturate(180%);
+  border: 1px solid rgb(255 255 255 / 0.14);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.25);
+  font: 500 12px/1 system-ui, sans-serif;
+  color: #f5f5f7;
+}
+.lab-switcher__label {
+  padding: 0 8px 0 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  font-size: 10px;
+  opacity: 0.6;
+}
+.lab-switcher button {
+  min-width: 34px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  color: inherit;
+  transition: background-color 120ms, transform 100ms ease-out;
+}
+.lab-switcher button:hover {
+  background: rgb(255 255 255 / 0.1);
+}
+.lab-switcher button:active {
+  transform: scale(0.94);
+}
+.lab-switcher button[aria-pressed="true"] {
+  background: #f5f5f7;
+  color: #111;
+}
+@media (prefers-reduced-transparency: reduce) {
+  .lab-switcher {
+    background: #141416;
+    backdrop-filter: none;
+  }
+}
