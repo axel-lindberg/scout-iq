@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { json, mockApi } from "../../test/mockApi";
 import { predictions, status } from "../../test/fixtures";
-import { renderApp } from "../../test/render";
+import { openChat, renderApp } from "../../test/render";
 import { playerOptions, SQUAD_IDS, teamAnalysis } from "../../test/teamFixtures";
 
 const base = { "GET /api/status": status(), "GET /api/predictions": predictions(), "GET /api/players": playerOptions() };
@@ -45,7 +45,7 @@ describe("my team page", () => {
     const table = screen.getByRole("table", { name: /Expected points per gameweek/ });
     for (const gw of ["GW11", "GW12", "GW15"]) expect(within(table).getByRole("columnheader", { name: gw })).toBeInTheDocument();
     const haaland = within(table).getByRole("rowheader", { name: /Haaland/ }).closest("tr");
-    expect(within(haaland ?? document.body).getByText("blank")).toBeInTheDocument();
+    expect(within(haaland ?? document.body).getByText("Blank")).toBeInTheDocument();
 
     // Limitations are visible, and the free-transfer estimate can be overridden.
     expect(screen.getByText(/Selling prices aren't in the public FPL API/)).toBeInTheDocument();
@@ -155,6 +155,7 @@ describe("my team page", () => {
     await screen.findByText("Sample XI");
     expect(screen.getByText(/Using your team “Sample XI”/)).toBeInTheDocument();
 
+    await openChat(user);
     await user.click(screen.getByRole("button", { name: "Who should I sell this week?" }));
     expect(await screen.findByText("Sell Rudoni.")).toBeInTheDocument();
     expect(api.callsTo("/api/chat")[0]?.body).toEqual({
@@ -196,36 +197,41 @@ describe("my team page", () => {
     }
     const points = () => screen.getByTestId("predicted-points").textContent;
     const bank = (gw = 11) => screen.getByLabelText(`Bank in GW${gw}, £m`);
+    const stored = () =>
+      JSON.parse(window.localStorage.getItem("scout-iq.team") ?? "{}") as {
+        plan: { lineups: Record<string, { captain: number; bench: number[] }>; transfers: number };
+      };
     const stat = (name: string) => screen.getByText(name, { selector: "dt" }).nextElementSibling?.textContent;
 
     it("sells with ×, buys with +, and counts transfers, bank and points live; buying back is free", async () => {
       const { user } = await loaded();
       expect(points()).toBe("54.6"); // 47.5 for the XI + Haaland's 7.1 again
-      expect(stat("Free transfers left")).toBe("2 of 2");
+      expect(stat("Free left")).toBe("2 of 2");
 
       await user.click(screen.getByRole("button", { name: "Remove Semenyo" }));
       expect(screen.getByRole("listitem", { name: "Empty MID slot" })).toBeInTheDocument();
       expect(points()).toBe("50.7"); // an empty slot scores 0
       const list = screen.getByRole("list", { name: "MIDs to buy" }); // opens straight away
-      expect(within(list).getByRole("button", { name: "Buy Odegaard" })).toHaveTextContent("3 from ARS");
+      expect(within(list).queryByRole("button", { name: "Buy Odegaard" })).not.toBeInTheDocument(); // 3 from ARS: hidden
+      expect(within(list).queryByRole("button", { name: "Buy Saka" })).not.toBeInTheDocument(); // already yours
       expect(within(list).queryByRole("button", { name: "Buy Raya" })).not.toBeInTheDocument(); // wrong position
 
       await user.click(within(list).getByRole("button", { name: "Buy Mbeumo" })); // 8.0 for 7.5, bank 0.9
       expect(points()).toBe("56.2");
       expect(stat("Transfers")).toBe("1");
-      expect(stat("Free transfers left")).toBe("1 of 2");
+      expect(stat("Free left")).toBe("1 of 2");
       expect(bank()).toHaveValue(0.4);
       expect(screen.getByText(/Unsaved changes/)).toBeInTheDocument();
 
       // Changed my mind: Semenyo back. No transfer used, bank as before.
       await user.click(screen.getByRole("button", { name: "Remove Mbeumo" }));
       const again = within(screen.getByRole("list", { name: "MIDs to buy" })).getAllByRole("listitem");
-      expect(again[0]).toHaveTextContent(/Semenyo.*sold · buy back for free/); // sold players come first
+      expect(again[0]).toHaveTextContent(/Semenyo.*Sold · free/); // sold players come first
       await user.click(
         within(screen.getByRole("list", { name: "MIDs to buy" })).getByRole("button", { name: "Buy Semenyo" }),
       );
       expect(stat("Transfers")).toBe("0");
-      expect(stat("Free transfers left")).toBe("2 of 2");
+      expect(stat("Free left")).toBe("2 of 2");
       expect(bank()).toHaveValue(0.9);
       expect(points()).toBe("54.6");
     });
@@ -260,14 +266,13 @@ describe("my team page", () => {
       // Nothing saved yet: each gameweek starts from its own best XI, so Isak captains the blank week.
       expect(screen.getByRole("listitem", { name: "Isak, captain" })).toBeInTheDocument();
       const haaland = screen.getByRole("listitem", { name: /^Haaland/ });
-      expect(haaland).toHaveTextContent("blank");
+      expect(haaland).toHaveTextContent("Blank");
       expect(haaland).toHaveTextContent("0.0");
       expect(points()).toBe("45.3");
 
-      await user.click(screen.getByRole("button", { name: "Select Haaland" }));
-      await user.click(screen.getByRole("button", { name: "Make captain" }));
+      await user.click(screen.getByRole("button", { name: "Make Haaland captain" }));
       expect(points()).toBe("40.4"); // a blank captain scores nothing
-      expect(screen.getByText("best XI: 45.3 (+4.9)")).toBeInTheDocument();
+      expect(screen.getByText(/Best XI 45\.3 \(\+4\.9\)/)).toBeInTheDocument();
 
       await user.click(screen.getByRole("button", { name: "Optimise" })); // this gameweek only
       expect(screen.getByRole("listitem", { name: "Isak, captain" })).toBeInTheDocument();
@@ -285,15 +290,14 @@ describe("my team page", () => {
       const strip = screen.getByRole("list", { name: "Score per gameweek" });
       // 54.6 / 60.4 and, in the blank week, 45.3 / 60.4.
       expect(within(strip).getByRole("button", { name: "GW11, score 90%" })).toHaveAttribute("aria-current", "true");
-      expect(screen.getByTestId("gw-score")).toHaveTextContent("90% of the perfect team (60.4)");
+      expect(screen.getByText("perfect 60.4")).toBeInTheDocument();
 
       await user.click(within(strip).getByRole("button", { name: "GW13, score 75%" }));
       expect(screen.getByRole("heading", { name: "Your team · GW13" })).toBeInTheDocument();
-      expect(screen.getByTestId("gw-score")).toHaveTextContent("75%");
+      expect(within(strip).getByRole("button", { name: "GW13, score 75%" })).toHaveAttribute("aria-current", "true");
 
       // A captain who blanks lowers only that gameweek's score.
-      await user.click(screen.getByRole("button", { name: "Select Haaland" }));
-      await user.click(screen.getByRole("button", { name: "Make captain" }));
+      await user.click(screen.getByRole("button", { name: "Make Haaland captain" }));
       expect(within(strip).getByRole("button", { name: "GW13, score 67%" })).toBeInTheDocument(); // 40.4 / 60.4
       expect(within(strip).getByRole("button", { name: "GW11, score 90%" })).toBeInTheDocument();
       expect(screen.getByText(/£103\.4m, 3 per club/)).toBeInTheDocument();
@@ -304,9 +308,9 @@ describe("my team page", () => {
       const next = screen.getByRole("button", { name: "Next gameweek" });
       await user.click(next);
       await user.click(next); // GW13, Isak captain (best XI)
-      await user.click(screen.getByRole("button", { name: "Select Palmer" }));
-      await user.click(screen.getByRole("button", { name: "Make captain" }));
-      expect(screen.getByText(/Unsaved changes in GW13/)).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Make Palmer captain" }));
+      expect(screen.queryByText(/Unsaved changes/)).not.toBeInTheDocument(); // the armband saves at once
+      expect(stored().plan.lineups["13"]?.captain).toBe(21);
 
       // A transfer in GW13 applies from GW13 on: GW11 and GW12 keep Rudoni.
       await user.click(screen.getByRole("button", { name: "Remove Rudoni" }));
@@ -315,7 +319,7 @@ describe("my team page", () => {
 
       expect(screen.getByRole("heading", { name: "Your team · GW13" })).toBeInTheDocument(); // not back to GW11
       expect(screen.getByRole("listitem", { name: "Palmer, captain" })).toBeInTheDocument();
-      const plan = (JSON.parse(window.localStorage.getItem("scout-iq.team") ?? "{}") as { plan: { lineups: Record<string, { captain: number; bench: number[] }> } }).plan;
+      const plan = stored().plan;
       expect(plan.lineups["13"]?.captain).toBe(21);
       expect(plan.lineups["11"]?.captain).toBe(30);
       expect(Object.keys(plan.lineups)).toEqual(["11", "12", "13", "14", "15"]);
@@ -336,23 +340,23 @@ describe("my team page", () => {
       const { user } = await loaded(); // 2 free transfers, £0.9m
       await user.click(screen.getByRole("button", { name: "Remove Rudoni" }));
       await user.click(screen.getByRole("button", { name: "Buy Cheapo" }));
-      expect(stat("Free transfers left")).toBe("1 of 2");
+      expect(stat("Free left")).toBe("1 of 2");
 
       await user.click(screen.getByRole("button", { name: "Next gameweek" }));
       expect(stat("Transfers")).toBe("0");
-      expect(stat("Free transfers left")).toBe("2 of 2"); // 1 left + 1 new
+      expect(stat("Free left")).toBe("2 of 2"); // 1 left + 1 new
       // Two transfers in GW12 are free, a third costs 4.
       for (const [out, buy] of [["Konsa", "De Cuyper"], ["Egan", "Cheap Def"]] as const) {
         await user.click(screen.getByRole("button", { name: `Remove ${out}` }));
         await user.click(screen.getByRole("button", { name: `Buy ${buy}` }));
       }
       expect(stat("Hits")).toBe("0");
-      expect(stat("Free transfers left")).toBe("0 of 2");
+      expect(stat("Free left")).toBe("0 of 2");
       await user.click(screen.getByRole("button", { name: "Remove Semenyo" }));
       await user.click(screen.getByRole("button", { name: "Buy Barry" }));
       expect(stat("Hits")).toBe("−4");
       await user.click(screen.getByRole("button", { name: "Next gameweek" }));
-      expect(stat("Free transfers left")).toBe("1 of 1"); // after a hit: 1 again
+      expect(stat("Free left")).toBe("1 of 1"); // after a hit: 1 again
 
       // FPL says the bank is £0.2m less after the GW11 sale: correct it there, it carries on.
       await user.click(screen.getByRole("button", { name: "Previous gameweek" }));
@@ -372,6 +376,8 @@ describe("my team page", () => {
     it("shows hits beyond the free transfers and blocks buys over budget", async () => {
       const { user } = await loaded();
       await user.click(screen.getByRole("button", { name: "Remove Rudoni" })); // 4.5 + 0.9 in the bank
+      expect(within(screen.getByRole("list", { name: "MIDs to buy" })).queryByRole("button", { name: "Buy Mbeumo" })).not.toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Only affordable" })); // show the rest, with the reason
       expect(
         within(screen.getByRole("list", { name: "MIDs to buy" })).getByRole("button", { name: "Buy Mbeumo" }),
       ).toHaveTextContent("£2.6m short");
@@ -381,7 +387,7 @@ describe("my team page", () => {
       await user.click(screen.getByRole("button", { name: "Remove Semenyo" }));
       await user.click(screen.getByRole("button", { name: "Buy Doku" }));
       expect(stat("Transfers")).toBe("3");
-      expect(stat("Free transfers left")).toBe("0 of 2");
+      expect(stat("Free left")).toBe("0 of 2");
       expect(stat("Hits")).toBe("−4");
       // 54.6 - Konsa 3.0 + De Cuyper 3.6 - Semenyo 3.9 + Doku 4.4 = 55.7, minus the hit.
       expect(points()).toBe("51.7");
@@ -394,6 +400,7 @@ describe("my team page", () => {
       expect(screen.getByRole("alert")).toHaveTextContent("A goalkeeper can only swap with a goalkeeper.");
       await user.click(screen.getByRole("button", { name: "Select Egan" }));
       expect(points()).toBe("52.8"); // Konsa 3.0 off, Egan 1.2 on
+      expect(stored().plan.lineups["11"]?.bench).toContain(13); // saved without pressing Save
       const bench = screen.getByRole("list", { name: "Bench" });
       expect(
         within(bench)
@@ -409,12 +416,13 @@ describe("my team page", () => {
           .map((li) => li.getAttribute("aria-label"))[1],
       ).toBe("Thomas, bench 2");
 
-      await user.click(screen.getByRole("button", { name: "Select Palmer" }));
-      await user.click(screen.getByRole("button", { name: "Make captain" }));
+      await user.click(screen.getByRole("button", { name: "Make Palmer captain" }));
       expect(screen.getByRole("listitem", { name: "Palmer, captain" })).toBeInTheDocument();
       expect(points()).toBe("50.4"); // 52.8 - 7.1 + 4.7
-      await user.click(screen.getByRole("button", { name: "Select Haaland" }));
-      await user.click(screen.getByRole("button", { name: "Make vice-captain" }));
+      // Substitutions and the armband are saved at once; Save stays for transfers.
+      expect(stored().plan.lineups["11"]?.captain).toBe(21);
+      expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+      await user.click(screen.getByRole("button", { name: "Make Haaland vice-captain" }));
       expect(screen.getByRole("listitem", { name: "Haaland, vice-captain" })).toBeInTheDocument();
       expect(screen.getByRole("listitem", { name: "Isak" })).toBeInTheDocument();
 
@@ -445,15 +453,17 @@ describe("my team page", () => {
         plan: { transfers: 1, bankDelta: -0.5 },
       });
       expect(screen.getByText(/with your 1 saved transfer/)).toBeInTheDocument();
+      await openChat(user);
       await user.click(screen.getByRole("button", { name: "Who should I sell this week?" }));
       await screen.findByText("OK.");
+      await user.keyboard("{Escape}");
       const sent = (api.callsTo("/api/chat")[0]?.body as { team: { player_ids: number[] } }).team;
       expect(sent).toMatchObject({ bank: 0.4, free_transfers: 1 });
       expect([...sent.player_ids].sort((a, b) => a - b)).toEqual(ids);
 
       await user.click(screen.getByRole("button", { name: "Reset" }));
       expect(await screen.findByRole("button", { name: "Select Semenyo" })).toBeInTheDocument();
-      expect(stat("Free transfers left")).toBe("2 of 2");
+      expect(stat("Free left")).toBe("2 of 2");
       expect(JSON.parse(window.localStorage.getItem("scout-iq.team") ?? "{}")).toMatchObject({ plan: null });
     });
 

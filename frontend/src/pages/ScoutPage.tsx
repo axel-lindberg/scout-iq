@@ -1,12 +1,12 @@
-import { ChatPanel } from "../features/chat/ChatPanel";
+import { ChatLauncher } from "../features/chat/ChatLauncher";
 import { PredictionsPanel } from "../features/predictions/PredictionsPanel";
 
-/** The Predictions page: the ranked list with its player card, then the chat. */
+/** The Predictions page: the ranked list with its player card; the chat opens from the corner. */
 export function ScoutPage() {
   return (
-    <div className="flex flex-col gap-16 pt-1 pb-16 sm:pt-3">
+    <div className="pt-1 pb-24 sm:pt-3">
       <PredictionsPanel />
-      <ChatPanel />
+      <ChatLauncher />
     </div>
   );
 }

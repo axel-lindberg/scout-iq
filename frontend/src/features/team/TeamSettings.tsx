@@ -22,14 +22,14 @@ export function TeamSettings({ team }: { team: SavedTeam }) {
 
   const estimate = team.entry?.free_transfers;
   return (
-    <div className="flex flex-wrap items-end gap-3" role="group" aria-label="Budget and transfers">
+    <div className="flex flex-wrap items-end gap-4" role="group" aria-label="Budget and transfers">
       <div className="flex flex-col gap-1">
-        <label htmlFor={`${id}-bank`} className="text-xs font-medium text-muted">
+        <label htmlFor={`${id}-bank`} className="ui-caption">
           Bank £m
         </label>
         <input
           id={`${id}-bank`}
-          className="field w-24 tabular-nums"
+          className="ui-input ui-num w-28"
           type="number"
           inputMode="decimal"
           min={0}
@@ -43,12 +43,12 @@ export function TeamSettings({ team }: { team: SavedTeam }) {
         />
       </div>
       <div className="flex flex-col gap-1">
-        <label htmlFor={`${id}-ft`} className="text-xs font-medium text-muted">
+        <label htmlFor={`${id}-ft`} className="ui-caption">
           Free transfers
         </label>
         <input
           id={`${id}-ft`}
-          className="field w-20 tabular-nums"
+          className="ui-input ui-num w-24"
           type="number"
           inputMode="numeric"
           min={0}
@@ -63,12 +63,12 @@ export function TeamSettings({ team }: { team: SavedTeam }) {
         />
       </div>
       {estimate !== undefined && (
-        <p id={`${id}-ft-note`} className="pb-2 text-xs text-muted">
+        <p id={`${id}-ft-note`} className="pb-2.5 text-[13px] text-muted">
           Estimated {estimate} from your history. Each extra transfer costs 4 points.
         </p>
       )}
       {(!bankOk || !ftOk) && (
-        <p role="alert" className="pb-2 text-xs text-bad">
+        <p role="alert" className="pb-2.5 text-[13px] text-bad">
           {!bankOk ? "Bank must be between 0 and 100." : "Free transfers must be a whole number from 0 to 5."}
         </p>
       )}

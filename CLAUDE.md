@@ -85,8 +85,11 @@ My team: FPL entry endpoints (`fpl_api.fetch_entry_team`) or 15 hand-picked ids 
 - `app/`: `routes.tsx` (all pages), `Layout.tsx` (header + outlet).
 - `pages/`: `ScoutPage` (predictions + chat), `MyTeamPage` (team + chat), `FixturesPage`, `NotFoundPage`.
 - `features/`: `predictions/` (ranked list + player card: `PlayerRow`, `PlayerDetail`, `Filters`,
-  `usePredictionsState`, client-side name `search.ts` over `/api/players`), `compare/`, `chat/`, `fixtures/` (table + `TeamPicker`), `status/`, `team/`
-  (load by ID, `SquadBuilder`, `Planner` = editable `Pitch` + `PlayerPicker`, `SquadTable`, `Transfers`).
+  `usePredictionsState`, client-side name `search.ts` over `/api/players`), `compare/`, `chat/`
+  (`ChatPanel` inside `ChatLauncher`, a round button bottom right on Predictions and My team),
+  `fixtures/` (table + `TeamPicker`), `status/`, `team/` (`MyTeamPanel`: load by ID or `SquadBuilder`;
+  `Planner` = `usePlan` (all planner state, no markup) + `Pitch` + `BuyList` + `parts.tsx` (stats,
+  actions, transfer suggestions, weakest, squad table)).
 - `components/` (Card, Tooltip, AvailabilityBadge, `Shirt`; `ui/`: Segmented, Tag/FixtureTags,
   SectionHead, SearchBox, TrendChart), `lib/`: `shirts.ts` (the only shirt URL),
   `teamStore.ts` (loaded squad + saved plan with a squad/lineup per GW in localStorage; the chat sends
@@ -99,7 +102,7 @@ My team: FPL entry endpoints (`fpl_api.fetch_entry_team`) or 15 hand-picked ids 
   `--border*`, `--text`/`-2`/`-3`/`-tag`, one accent `--accent` #0a84ff), Inter, radii card 28 / tile 24 /
   media 18 / pill, `ui-*` base classes (card, seg, btn, btn-2, tag, input, section-head, caption, num,
   xpts, check + 44px `check-hit`, table). Rules: `.claude/skills/apple-design/SKILL.md`. Older classes
-  (`.field`, `.btn`, `.heading`, `--ink`/`--muted`/`--line`) stay for My team and Fixtures until redone.
+  (`.field`, `.btn`, `.heading`, `--ink`/`--muted`/`--line`) stay for Fixtures until it is redone.
 
 ## Commands
 
@@ -156,14 +159,17 @@ cd frontend && npm run gen:api       # after changing an API response model
 
 - **In progress: frontend redesign**, one page at a time, on `design/predictions-exploration` (from
   `development`); tag `pre-redesign-baseline` = the original UI. Predictions is done (2026-12-17): top 20
-  list with shirts + player card (xPts, 5-GW trend, fixtures), name search, header logo "ScoutIQ". The
-  explored variants are in git history only. Next: My team, then Fixtures (they use the new tokens but
-  not yet the new layout).
+  list with shirts + player card (xPts, 5-GW trend, fixtures), name search, header logo "ScoutIQ".
+  My team is done (2026-12-17): green pitch + sticky side panel (points, share of the perfect team per
+  GW, transfers, bank, Save/Optimise/Reset), suggestions, weakest and squad table below; the chat is a
+  launcher button. Explored variants are in git history only. Next: Fixtures (new tokens, old layout).
 
 - Predictions cover the next 5 gameweeks (`/api/predictions?horizon=5`; per-GW rows in the player card).
 - Fixtures page (`/fixtures`): difficulty by Overall/Attack/Defense, sortable, team comparison.
-- My team page + `analyze_my_team` + transfer planner on the pitch (sell ×, buy +, subs, captain,
-  Optimise/Save/Reset), all checked on Axel's real team (2026-11-17). Unsaved drafts aren't persisted.
+- My team page + `analyze_my_team` + transfer planner on the pitch (hover a player for C / V / ×,
+  + buys from a list of affordable players, click two players to swap, Optimise/Save/Reset).
+  Substitutions, bench order and the armband save at once; Save is for transfers and bank edits only
+  (unsaved transfers aren't persisted). Chips show the price under the xPts bar.
 - Pitch GW arrows (‹ ›) step through the 5 predicted GWs; each GW has its own squad, lineup and
   armband (`plan.lineups[gw]`). A transfer in GW k carries into later GWs (`plan.carryForward`, which
   keeps their own transfers), never earlier ones. `plan.planStates` rolls free transfers (left + 1,
@@ -252,3 +258,6 @@ cd frontend && npm run gen:api       # after changing an API response model
 - 2026-12-17: Frontend redesign in Axel's Apple-like dark style, dark only (the light theme is gone),
   chosen from rounds of variants. Predictions lists the top 20 (was 30) since name search reaches every
   player; the model-evaluation strip left the page (results stay in this file and `results/`).
+- 2026-12-17: My team: lineup changes (subs, bench order, armband) save at once, transfers wait for
+  Save, by Axel's choice. A lineup edit in a GW with unsaved transfers waits for Save too (it holds
+  the new player). The buy list hides your own players and, by default, ones you can't afford.

@@ -1,7 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { ToolCall } from "../../api/endpoints";
 import { useChat, useStatus } from "../../api/queries";
-import { Card } from "../../components/Card";
 import { formatToolCall } from "../../lib/format";
 import { teamContext, useSavedTeam } from "../../lib/teamStore";
 import { Link } from "react-router";
@@ -20,7 +19,7 @@ interface Message {
 function Bubble({ m }: { m: Message }) {
   if (m.role === "user") {
     return (
-      <div className="max-w-[92%] self-end rounded-2xl rounded-br-md bg-accent px-3 py-2 whitespace-pre-wrap text-on-accent">
+      <div className="max-w-[88%] self-end rounded-[18px] rounded-br-md bg-accent-fill px-3.5 py-2 whitespace-pre-wrap text-on-accent">
         <span className="sr-only">You: </span>
         {m.text}
       </div>
@@ -28,18 +27,18 @@ function Bubble({ m }: { m: Message }) {
   }
   if (m.role === "error") {
     return (
-      <div role="alert" className="max-w-[92%] self-start rounded-2xl rounded-bl-md bg-bad-soft px-3 py-2 text-bad">
+      <div role="alert" className="max-w-[88%] self-start rounded-[18px] rounded-bl-md bg-bad-soft px-3.5 py-2 text-bad">
         Error: {m.text}
       </div>
     );
   }
   return (
-    <div className="max-w-[92%] self-start rounded-2xl rounded-bl-md border border-line bg-surface-2 px-3 py-2">
+    <div className="max-w-[88%] self-start rounded-[18px] rounded-bl-md bg-surface-2 px-3.5 py-2">
       <span className="sr-only">Scout: </span>
       <div className="whitespace-pre-wrap">{m.text}</div>
       {m.tools && m.tools.length > 0 && (
-        <div className="mt-2 border-t border-line pt-1.5">
-          <p className="text-[11px] font-semibold tracking-[0.05em] text-muted uppercase">Tools used</p>
+        <div className="mt-2 border-t border-divider pt-1.5">
+          <p className="ui-caption text-[11px]">Tools used</p>
           <ol className="mt-0.5 space-y-0.5 font-mono text-[11px] text-muted">
             {m.tools.map((t, i) => (
               <li key={i} className="break-words">
@@ -53,7 +52,16 @@ function Bubble({ m }: { m: Message }) {
   );
 }
 
-export function ChatPanel({ suggestions = SUGGESTIONS }: { suggestions?: readonly string[] }) {
+interface Props {
+  suggestions?: readonly string[];
+  /** Shown as a close button in the header (the floating chat). */
+  onClose?: () => void;
+  /** Focus the question box when this turns true (the panel was opened). */
+  focusInput?: boolean;
+}
+
+/** The scout chat: suggestions, the conversation and a question box, filling its container. */
+export function ChatPanel({ suggestions = SUGGESTIONS, onClose, focusInput = false }: Props) {
   const status = useStatus();
   const team = useSavedTeam();
   const chat = useChat();
@@ -71,6 +79,10 @@ export function ChatPanel({ suggestions = SUGGESTIONS }: { suggestions?: readonl
     const id = nextId.current++;
     setMessages((ms) => [...ms, { ...m, id }]);
   };
+
+  useEffect(() => {
+    if (focusInput) inputRef.current?.focus();
+  }, [focusInput]);
 
   useEffect(() => {
     const el = logRef.current;
@@ -100,22 +112,22 @@ export function ChatPanel({ suggestions = SUGGESTIONS }: { suggestions?: readonl
   const disabled = !enabled || busy;
 
   return (
-    <Card
-      aria-labelledby="chat-h"
-      className="flex h-[min(78dvh,680px)] min-h-[460px] flex-col min-[950px]:sticky min-[950px]:top-3 min-[950px]:h-[calc(100dvh-1.5rem)] min-[950px]:max-h-[900px]"
-    >
-      <h2 id="chat-h" className="heading mb-2.5 text-[22px]">
-        Ask the scout
-      </h2>
-      <div className="mb-2 flex flex-wrap gap-1.5">
+    <section aria-labelledby="chat-h" className="flex h-full min-h-0 flex-col">
+      <div className="flex items-center justify-between gap-3">
+        <h2 id="chat-h" className="text-[20px] font-semibold tracking-[-0.02em]">
+          Ask the scout
+        </h2>
+        {onClose && (
+          <button type="button" className="ui-press grid size-9 place-items-center rounded-full text-ink-2 hover:bg-surface-hover hover:text-ink" aria-label="Close the chat" onClick={onClose}>
+            <svg aria-hidden="true" viewBox="0 0 20 20" className="size-4">
+              <path d="M5 5l10 10M15 5L5 15" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+            </svg>
+          </button>
+        )}
+      </div>
+      <div className="mt-3 mb-3 flex flex-wrap gap-1.5">
         {suggestions.map((s) => (
-          <button
-            key={s}
-            type="button"
-            className="btn min-h-0 rounded-full px-2.5 py-1 text-xs"
-            disabled={disabled}
-            onClick={() => void ask(s)}
-          >
+          <button key={s} type="button" className="ui-tag ui-press px-3 py-1.5 text-[12px] hover:bg-surface-3 disabled:opacity-50" disabled={disabled} onClick={() => void ask(s)}>
             {s}
           </button>
         ))}
@@ -126,16 +138,14 @@ export function ChatPanel({ suggestions = SUGGESTIONS }: { suggestions?: readonl
         role="log"
         aria-live="polite"
         aria-label="Conversation"
-        className="-mx-1 flex flex-1 flex-col gap-2.5 overflow-y-auto px-1 py-1 text-sm motion-safe:scroll-smooth"
+        className="-mx-1 flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-1 py-1 text-[14px] leading-[1.45] motion-safe:scroll-smooth"
       >
         {status.isPending && <p className="text-muted">Connecting…</p>}
-        {status.error && (
-          <p className="rounded-lg bg-warn-soft px-3 py-2.5 text-sm">Chat is unavailable: couldn't reach the server.</p>
-        )}
+        {status.error && <p className="rounded-media bg-warn-soft px-3.5 py-2.5 text-[14px]">Chat is unavailable: couldn't reach the server.</p>}
         {status.data && !enabled && (
-          <p className="rounded-lg bg-warn-soft px-3 py-2.5 text-sm">
-            Chat is off: add <code className="font-mono text-[13px]">OPENAI_API_KEY</code> to{" "}
-            <code className="font-mono text-[13px]">.env</code> and restart the server.
+          <p className="rounded-media bg-warn-soft px-3.5 py-2.5 text-[14px]">
+            Chat is off: add <code className="font-mono text-[13px]">OPENAI_API_KEY</code> to <code className="font-mono text-[13px]">.env</code> and
+            restart the server.
           </p>
         )}
         {enabled && <Bubble m={{ id: 0, role: "assistant", text: GREETING }} />}
@@ -143,33 +153,33 @@ export function ChatPanel({ suggestions = SUGGESTIONS }: { suggestions?: readonl
           <Bubble key={m.id} m={m} />
         ))}
         {busy && (
-          <div className="self-start rounded-2xl rounded-bl-md border border-line bg-surface-2 px-3 py-2 text-muted">
+          <div className="self-start rounded-[18px] rounded-bl-md bg-surface-2 px-3.5 py-2 text-muted">
             Thinking<span className="motion-safe:animate-pulse">…</span>
           </div>
         )}
       </div>
 
-      <p className="mt-2 text-xs text-muted">
+      <p className="mt-3 text-[12px] text-muted">
         {team ? (
           <>
             Using your team{team.entry ? ` “${team.entry.team_name}”` : ""}
-            {team.plan?.transfers ? ` with your ${team.plan.transfers} saved transfer${team.plan.transfers > 1 ? "s" : ""}` : ""} for
-            questions about it.{" "}
-            <Link to="/my-team" className="underline underline-offset-2">
+            {team.plan?.transfers ? ` with your ${team.plan.transfers} saved transfer${team.plan.transfers > 1 ? "s" : ""}` : ""} for questions
+            about it.{" "}
+            <Link to="/my-team" className="underline underline-offset-2 hover:text-ink">
               Edit
             </Link>
           </>
         ) : (
           <>
             Want advice on your own squad?{" "}
-            <Link to="/my-team" className="underline underline-offset-2">
+            <Link to="/my-team" className="underline underline-offset-2 hover:text-ink">
               Load your team
             </Link>
           </>
         )}
       </p>
       <form
-        className="mt-1.5 flex gap-2"
+        className="mt-2 flex gap-2"
         onSubmit={(e) => {
           e.preventDefault();
           void ask(input);
@@ -181,7 +191,7 @@ export function ChatPanel({ suggestions = SUGGESTIONS }: { suggestions?: readonl
         <input
           id={inputId}
           ref={inputRef}
-          className="field min-w-0 flex-1 px-3 py-2"
+          className="ui-input min-w-0 flex-1"
           autoComplete="off"
           maxLength={1000}
           placeholder="Ask about captains, transfers, injuries…"
@@ -191,10 +201,10 @@ export function ChatPanel({ suggestions = SUGGESTIONS }: { suggestions?: readonl
             setInput(e.target.value);
           }}
         />
-        <button type="submit" className="btn btn-primary px-4" disabled={disabled || !input.trim()}>
+        <button type="submit" className="ui-btn" disabled={disabled || !input.trim()}>
           Send
         </button>
       </form>
-    </Card>
+    </section>
   );
 }

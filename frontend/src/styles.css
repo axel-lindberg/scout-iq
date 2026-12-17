@@ -46,9 +46,9 @@
   --line: var(--border);
 
   /* Muted greens so the player chips stand out (Axel's choice): light stripe, then the dark one. */
-  --pitch: #5c8270;
-  --pitch-stripe: #658a76;
-  --pitch-line: rgb(255 255 255 / 0.4);
+  --pitch: #3a5747;
+  --pitch-stripe: #405e4d;
+  --pitch-line: rgb(255 255 255 / 0.22);
   /* Player name bar on the pitch: dark with white text. */
   --chip: #0b0e11;
   --chip-ink: #ffffff;
@@ -428,7 +428,7 @@
     width: 100%;
     border-collapse: collapse;
   }
-  .ui-table th {
+  .ui-table thead th {
     font-size: 13px;
     font-weight: 500;
     color: var(--text-3);
@@ -436,10 +436,12 @@
     padding: 0 12px 12px;
     white-space: nowrap;
   }
-  .ui-table td {
+  .ui-table td,
+  .ui-table tbody th {
     padding: 0 12px;
     height: 68px;
     border-top: 1px solid var(--divider);
+    white-space: nowrap;
   }
   .ui-table tbody tr {
     transition: background-color var(--t-surface) var(--ease);

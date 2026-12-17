@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import type { ChatResponse } from "../../api/endpoints";
 import { deferred, json, mockApi } from "../../test/mockApi";
 import { predictions, status } from "../../test/fixtures";
-import { renderApp } from "../../test/render";
+import { openChat, renderApp } from "../../test/render";
 
 const log = () => screen.getByRole("log", { name: "Conversation" });
 const input = () => screen.getByRole("textbox", { name: "Question" });
@@ -29,6 +29,7 @@ describe("chat", () => {
       },
     });
     const { user } = renderApp();
+    await openChat(user);
     await screen.findByText(/Ask me about captains/);
 
     await user.type(input(), "Who should I captain?");
@@ -58,6 +59,7 @@ describe("chat", () => {
       "POST /api/chat": () => reply.promise,
     });
     const { user } = renderApp();
+    await openChat(user);
     await screen.findByText(/Ask me about captains/);
 
     await user.click(screen.getByRole("button", { name: "Any Arsenal injuries?" })); // a suggested question
@@ -80,6 +82,7 @@ describe("chat", () => {
       "POST /api/chat": json(502, { detail: "The language model call failed: RateLimitError" }),
     });
     const { user } = renderApp();
+    await openChat(user);
     await screen.findByText(/Ask me about captains/);
     await user.type(input(), "hi{Enter}");
     expect(await within(log()).findByRole("alert")).toHaveTextContent(
@@ -93,6 +96,7 @@ describe("chat", () => {
   it("is disabled, with instructions, when the server has no OpenAI key", async () => {
     const api = mockApi({ "GET /api/status": status({ chat_available: false }), "GET /api/predictions": predictions() });
     const { user } = renderApp();
+    await openChat(user);
     expect(await within(log()).findByText(/Chat is off: add/)).toHaveTextContent(
       "Chat is off: add OPENAI_API_KEY to .env and restart the server.",
     );
@@ -106,5 +110,32 @@ describe("chat", () => {
       expect(api.callsTo("/api/chat")).toHaveLength(0);
     });
     expect(screen.queryByText(/Ask me about captains/)).not.toBeInTheDocument();
+  });
+
+  it("opens from the corner, focuses the question, keeps the conversation and closes with Escape", async () => {
+    mockApi({
+      "GET /api/status": status(),
+      "GET /api/predictions": predictions(),
+      "POST /api/chat": { session_id: "s1", answer: "Captain Haaland.", tools: [] },
+    });
+    const { user } = renderApp();
+    const launcher = await screen.findByRole("button", { name: "Ask the scout" });
+    expect(launcher).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("dialog", { name: "Ask the scout" })).not.toBeInTheDocument(); // hidden
+    await user.click(launcher);
+    expect(screen.getByRole("dialog", { name: "Ask the scout" })).toBeVisible();
+    await waitFor(() => {
+      expect(input()).toHaveFocus();
+    });
+    await user.type(input(), "Captain?{Enter}");
+    expect(await within(log()).findByText("Captain Haaland.")).toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Ask the scout" })).not.toBeInTheDocument();
+    expect(launcher).toHaveFocus();
+    await user.click(launcher);
+    expect(within(log()).getByText("Captain Haaland.")).toBeInTheDocument(); // still there
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close the chat" }));
+    expect(screen.queryByRole("dialog", { name: "Ask the scout" })).not.toBeInTheDocument();
   });
 });
