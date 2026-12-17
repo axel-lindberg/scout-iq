@@ -1,0 +1,66 @@
+/*
+ * Variant B, analyst dashboard. Follows the system light/dark setting. Cool greys, one blue
+ * accent, the grade colours for heat cells, small radii and a tight 4px spacing rhythm.
+ */
+html[data-variant="b"] {
+  --bg: #eef1f5;
+  --surface: #ffffff;
+  --surface-2: #f6f8fa;
+  --ink: #0f172a;
+  --muted: #5b6576;
+  --line: #dfe4ea;
+  --accent: #2563eb;
+  --accent-strong: #1d4ed8;
+  --accent-soft: #e6eefe;
+  --on-accent: #ffffff;
+  --font-display: var(--b-font);
+  color-scheme: light;
+
+  --b-font: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --b-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --b-radius: 6px;
+  --b-radius-sm: 3px;
+  --b-row: 30px;
+  --b-gap: 12px;
+  --b-zebra: #f9fafb;
+  --b-bar: #2563eb;
+  --b-spark: #64748b;
+}
+@media (prefers-color-scheme: dark) {
+  html[data-variant="b"] {
+    --bg: #0b0f14;
+    --surface: #11161d;
+    --surface-2: #171e27;
+    --ink: #e2e8f0;
+    --muted: #8b97a8;
+    --line: #232c37;
+    --accent: #60a5fa;
+    --accent-strong: #93c5fd;
+    --accent-soft: #14243b;
+    --on-accent: #06152b;
+    --b-zebra: #131a22;
+    --b-bar: #60a5fa;
+    --b-spark: #94a3b8;
+    color-scheme: dark;
+  }
+}
+html[data-variant="b"] body {
+  font-size: 13px;
+}
+html[data-variant="b"] .heading {
+  text-transform: none;
+  letter-spacing: -0.01em;
+  font-weight: 600;
+}
+html[data-variant="b"] main {
+  max-width: 1760px;
+}
+html[data-variant="b"] header > div {
+  max-width: 1760px;
+}
+.b-press {
+  transition: transform 100ms ease-out, background-color 120ms, border-color 120ms;
+}
+.b-press:active:not(:disabled) {
+  transform: scale(0.97);
+}

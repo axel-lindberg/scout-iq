@@ -9,8 +9,12 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { comparison, PLAYERS, predictions, status } from "../../test/fixtures";
 import { mockApi } from "../../test/mockApi";
 import { VariantA } from "./VariantA";
+import { VariantB } from "./VariantB";
 
-const VARIANTS = [["A", VariantA]] as const;
+const VARIANTS = [
+  ["A", VariantA],
+  ["B", VariantB],
+] as const;
 
 function renderVariant(Page: () => React.JSX.Element) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
