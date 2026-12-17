@@ -3,7 +3,7 @@
  * passes the filters to the same API call and can open the compare panel.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { comparison, PLAYERS, predictions, status } from "../../test/fixtures";
@@ -11,11 +11,13 @@ import { mockApi } from "../../test/mockApi";
 import { VariantA } from "./VariantA";
 import { VariantB } from "./VariantB";
 import { VariantC } from "./VariantC";
+import { VariantD } from "./VariantD";
 
 const VARIANTS = [
   ["A", VariantA],
   ["B", VariantB],
   ["C", VariantC],
+  ["D", VariantD],
 ] as const;
 
 function renderVariant(Page: () => React.JSX.Element) {
@@ -48,10 +50,10 @@ describe.each(VARIANTS)("variant %s", (_, Page) => {
     const calls = api();
     const user = renderVariant(Page);
     await screen.findAllByText("Haaland");
-    const group = screen.getByRole("group", { name: "Position" });
-    const def = [...group.querySelectorAll("button, option")].find((el) => el.textContent === "DEF");
-    if (def instanceof HTMLOptionElement) await user.selectOptions(def.closest("select") as HTMLSelectElement, "DEF");
-    else if (def instanceof HTMLElement) await user.click(def);
+    // A select (D) or a group of buttons (A-C), both named "Position".
+    const select = screen.queryByRole("combobox", { name: "Position" });
+    if (select) await user.selectOptions(select, "DEF");
+    else await user.click(within(screen.getByRole("group", { name: "Position" })).getByRole("button", { name: "DEF" }));
     await waitFor(() => {
       expect(calls.callsTo("/api/predictions").at(-1)?.url.searchParams.get("position")).toBe("DEF");
     });
