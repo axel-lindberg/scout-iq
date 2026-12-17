@@ -1,26 +1,23 @@
 /**
  * Dev-only Predictions page with a variant switcher (?variant=a|b|c|d|original). Mounted from
  * `app/routes.tsx` behind `import.meta.env.DEV`, so none of this ships in a production build.
- * Each variant also sets <html data-variant>, which its tokens.css uses to retheme the shared
+ * Every variant sets <html data-theme="lab"> (shared/theme.css), which also rethemes the shared
  * header and chat so the whole screen can be judged, not just the panel.
  */
 import { useEffect } from "react";
 import { useSearchParams } from "react-router";
 import { ScoutPage } from "../../pages/ScoutPage";
+import "@fontsource/inter/400.css";
+import "@fontsource/inter/500.css";
+import "@fontsource/inter/600.css";
+import "@fontsource/inter/700.css";
 import "./lab.css";
+import "./shared/theme.css";
 import { Switcher } from "./Switcher";
 import { readVariant, type VariantId } from "./variants";
-import { VariantA } from "./VariantA";
-import { VariantB } from "./VariantB";
-import { VariantC } from "./VariantC";
-import { VariantD } from "./VariantD";
 
 const PAGES: Record<VariantId, () => React.JSX.Element> = {
   original: ScoutPage,
-  a: VariantA,
-  b: VariantB,
-  c: VariantC,
-  d: VariantD,
 };
 
 export default function DesignLab() {
@@ -29,10 +26,16 @@ export default function DesignLab() {
 
   useEffect(() => {
     const html = document.documentElement;
-    if (variant === "original") delete html.dataset.variant;
-    else html.dataset.variant = variant;
+    if (variant === "original") {
+      delete html.dataset.variant;
+      delete html.dataset.theme;
+    } else {
+      html.dataset.variant = variant;
+      html.dataset.theme = "lab";
+    }
     return () => {
       delete html.dataset.variant;
+      delete html.dataset.theme;
     };
   }, [variant]);
 

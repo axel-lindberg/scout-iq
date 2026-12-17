@@ -8,17 +8,10 @@ import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { comparison, PLAYERS, predictions, status } from "../../test/fixtures";
 import { mockApi } from "../../test/mockApi";
-import { VariantA } from "./VariantA";
-import { VariantB } from "./VariantB";
-import { VariantC } from "./VariantC";
-import { VariantD } from "./VariantD";
 
-const VARIANTS = [
-  ["A", VariantA],
-  ["B", VariantB],
-  ["C", VariantC],
-  ["D", VariantD],
-] as const;
+
+const VARIANTS: readonly (readonly [string, () => React.JSX.Element])[] = [
+];
 
 function renderVariant(Page: () => React.JSX.Element) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });

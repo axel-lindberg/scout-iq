@@ -1,9 +1,8 @@
 /** Small read-only helpers over the API's Player rows, shared by the variants. */
 import { useMemo } from "react";
 import type { Player } from "../../../api/endpoints";
-import { usePlayers } from "../../../api/queries";
-import type { Level } from "../../../lib/difficulty";
-import { gradeCuts, gradeOf } from "../../../lib/grade";
+import { useFixtures, useStatus } from "../../../api/queries";
+import { describe, label, levelOf, type Level } from "../../../lib/difficulty";
 
 /** xPts per gameweek in `gameweeks` order (0 for a blank); the next GW falls back to the top-level field. */
 export function perGw(p: Player, gameweeks: readonly number[]): number[] {
@@ -22,30 +21,62 @@ export function fixtureOf(p: Player, gw: number, index: number): string {
 
 export const horizonTotal = (p: Player): number | null => p.expected_points_horizon_adjusted ?? null;
 
+/** One fixture as a tag: "CHE (H)" plus its difficulty for the player's team (null if unknown). */
+export interface FixtureTag {
+  label: string;
+  level: Level | null;
+  hint: string | null;
+}
+
 /**
- * League-wide context the predictions response doesn't carry: the grade cut-offs per gameweek (from
- * every player, as the My team pitch does) and each team's FPL code for shirts. Uses the existing
- * `/api/players` hook; while it loads, grades are null and shirts fall back to the plain one.
+ * Fixture difficulty per team and gameweek, from the existing `/api/fixtures` hook (overall mode,
+ * from the team's point of view). Until it loads, tags fall back to the fixture text without a level.
  */
-export function useLeague() {
-  const { data } = usePlayers(true);
+export function useDifficulty() {
+  const { data } = useFixtures();
   return useMemo(() => {
-    const cuts = new Map<number, number[] | null>();
-    const codes = new Map<string, number>();
-    if (data) {
-      data.gameweeks.forEach((gw, k) => {
-        cuts.set(gw, gradeCuts(data.players.map((p) => p.expected_points[k] ?? 0)));
-      });
-      for (const p of data.players) if (p.team_code != null) codes.set(p.team, p.team_code);
+    const byTeam = new Map<string, Map<number, FixtureTag[]>>();
+    for (const t of data?.teams ?? []) {
+      byTeam.set(
+        t.short_name,
+        new Map(
+          t.gameweeks.map((g) => [
+            g.gameweek,
+            g.fixtures.map((f) => ({ label: label(f), level: levelOf(f.overall), hint: describe(f, "overall") })),
+          ]),
+        ),
+      );
     }
-    return {
-      grade: (gw: number, x: number): Level | null => {
-        const c = cuts.get(gw);
-        return c ? gradeOf(x, c) : null;
-      },
-      teamCode: (team: string): number | null => codes.get(team) ?? null,
+    return (p: Player, gw: number, index: number): FixtureTag[] => {
+      const known = byTeam.get(p.team)?.get(gw);
+      if (known) return known;
+      const text = fixtureOf(p, gw, index);
+      return text ? text.split(/,\s*/).map((l) => ({ label: l, level: null, hint: null })) : [];
     };
   }, [data]);
 }
 
-export type League = ReturnType<typeof useLeague>;
+export type Difficulty = ReturnType<typeof useDifficulty>;
+
+/** The model card's headline numbers, or null before /api/status answers. */
+export function useModelStats() {
+  const { data } = useStatus();
+  const card = data?.model_card;
+  const mae = card?.mae?.LightGBM;
+  if (!data || mae === undefined) return null;
+  const base = card?.mae?.["season average to date"];
+  return {
+    gameweek: data.gameweek,
+    season: data.season,
+    testSeason: card?.test_season ?? null,
+    mae,
+    base: base ?? null,
+    improvement: base ? (base - mae) / base : null,
+    captain: card?.captain_points_per_gw?.LightGBM ?? null,
+    captainBase: card?.captain_points_per_gw?.["season average to date"] ?? null,
+  };
+}
+
+
+export const NOTE =
+  "xPts = expected points × chance of playing. Typical error is about 1.9 points per player per match, so treat small differences as ties. Later gameweeks use today's form and only change the opponent and venue; a double adds both fixtures, a blank is 0.";
