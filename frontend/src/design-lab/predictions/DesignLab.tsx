@@ -13,7 +13,7 @@ import "@fontsource/inter/600.css";
 import "@fontsource/inter/700.css";
 import "./lab.css";
 import "./shared/theme.css";
-import { Switcher } from "./Switcher";
+import { Switcher, type Background } from "./Switcher";
 import { readVariant, type VariantId } from "./variants";
 import { VariantA } from "./VariantA";
 import { VariantB } from "./VariantB";
@@ -29,6 +29,7 @@ const PAGES: Record<VariantId, () => React.JSX.Element> = {
 export default function DesignLab() {
   const [params, setParams] = useSearchParams();
   const variant = readVariant(`?${params.toString()}`);
+  const background: Background = params.get("bg") === "black" ? "black" : "charcoal";
 
   useEffect(() => {
     const html = document.documentElement;
@@ -39,11 +40,14 @@ export default function DesignLab() {
       html.dataset.variant = variant;
       html.dataset.theme = "lab";
     }
+    if (background === "black") html.dataset.bg = "black";
+    else delete html.dataset.bg;
     return () => {
       delete html.dataset.variant;
       delete html.dataset.theme;
+      delete html.dataset.bg;
     };
-  }, [variant]);
+  }, [variant, background]);
 
   const Page = PAGES[variant];
   return (
@@ -51,6 +55,17 @@ export default function DesignLab() {
       <Page key={variant} />
       <Switcher
         current={variant}
+        background={background}
+        onBackground={(b) => {
+          setParams(
+            (p) => {
+              if (b === "black") p.set("bg", "black");
+              else p.delete("bg");
+              return p;
+            },
+            { replace: true },
+          );
+        }}
         onChange={(v) => {
           setParams(
             (p) => {

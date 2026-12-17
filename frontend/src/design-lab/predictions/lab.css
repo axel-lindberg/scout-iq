@@ -24,6 +24,12 @@
   font-size: 10px;
   opacity: 0.6;
 }
+.lab-switcher__sep {
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: rgb(255 255 255 / 0.18);
+}
 .lab-switcher button {
   min-width: 34px;
   height: 28px;

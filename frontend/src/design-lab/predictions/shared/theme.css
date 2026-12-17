@@ -2,25 +2,28 @@
  * The lab's one style: minimal, Apple-like dark. Every variant uses these tokens exactly; they
  * differ only in layout and data presentation. Applied by <html data-theme="lab"> (DesignLab),
  * which also re-points the app's own tokens so the shared header, chat and compare panel match.
+ *
+ * Background: charcoal by default. Every surface and border sits one step above the page, as in
+ * the original pure-black set, which `?bg=black` (the switcher's "Black" button) restores.
  */
 html[data-theme="lab"] {
-  --bg: #000000;
-  --surface: #111113;
-  --surface-hover: #1c1c1f;
-  --surface-2: #1c1c1e;
-  --surface-3: #2c2c2e;
-  --nav-bg: #161618;
-  --border: #1f1f22;
-  --border-2: #232326;
-  --border-3: #2c2c2e;
-  --border-btn: #3a3a3c;
-  --divider: #1c1c1e;
+  --bg: #141416;
+  --surface: #1c1c1f;
+  --surface-hover: #242428;
+  --surface-2: #26262a;
+  --surface-3: #333337;
+  --nav-bg: #1e1e21;
+  --border: #28282c;
+  --border-2: #2c2c30;
+  --border-3: #36363a;
+  --border-btn: #46464a;
+  --divider: #26262a;
   --text: #f5f5f7;
   --text-2: #a1a1a6;
   --text-3: #86868b;
   --text-tag: #c7c7cc;
   /* The one accent: Apple's dark-mode blue. Clear of the green/red fixture tags and the yellow
-     doubt badge, 5.6:1 on black. Used for state and emphasis only, never as a big fill. */
+     doubt badge: 5.6:1 on black, 4.7:1 on the charcoal cards. Used for state and emphasis only, never as a big fill. */
   --accent-color: #0a84ff;
   --accent-color-hover: #409cff;
   --accent-color-soft: rgb(10 132 255 / 0.16);
@@ -52,6 +55,19 @@ html[data-theme="lab"] {
   --fdr-3-ink: var(--text-tag);
   --font-display: var(--font);
   color-scheme: dark;
+}
+html[data-theme="lab"][data-bg="black"] {
+  --bg: #000000;
+  --surface: #111113;
+  --surface-hover: #1c1c1f;
+  --surface-2: #1c1c1e;
+  --surface-3: #2c2c2e;
+  --nav-bg: #161618;
+  --border: #1f1f22;
+  --border-2: #232326;
+  --border-3: #2c2c2e;
+  --border-btn: #3a3a3c;
+  --divider: #1c1c1e;
 }
 @media (max-width: 640px) {
   html[data-theme="lab"] {
