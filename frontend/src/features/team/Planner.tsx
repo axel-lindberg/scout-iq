@@ -73,10 +73,6 @@ function Panel({ s }: { s: Plan }) {
           {perfect !== undefined && <p className="ui-num text-[12px] text-muted">perfect {perfect.toFixed(1)}</p>}
         </div>
         <ScoreBars s={s} />
-        <p className="mt-2 text-[12px] leading-[1.5] text-muted">
-          Your lineup's points ÷ the best 15 of all players under FPL rules
-          {s.data ? ` (£${s.data.perfect_budget.toFixed(1)}m, 3 per club)` : ""}, picked for that gameweek alone.
-        </p>
       </div>
 
       <StatTiles s={s} className="mt-6 grid grid-cols-2 gap-2" />
@@ -93,7 +89,7 @@ function PlannerBody(props: PlanInputs) {
         <section aria-labelledby="xi-h" className="min-w-0 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <GwStepper s={s} title={(gw) => `Your team · GW${String(gw)}`} className="-ml-2" />
-            <p className="text-[13px] text-muted">{hint(s)}</p>
+            {hint(s) && <p className="text-[13px] text-muted">{hint(s)}</p>}
           </div>
           <SelectionBar s={s} />
           <BuyList s={s} />

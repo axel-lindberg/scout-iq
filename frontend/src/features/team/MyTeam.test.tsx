@@ -300,7 +300,6 @@ describe("my team page", () => {
       await user.click(screen.getByRole("button", { name: "Make Haaland captain" }));
       expect(within(strip).getByRole("button", { name: "GW13, score 67%" })).toBeInTheDocument(); // 40.4 / 60.4
       expect(within(strip).getByRole("button", { name: "GW11, score 90%" })).toBeInTheDocument();
-      expect(screen.getByText(/£103\.4m, 3 per club/)).toBeInTheDocument();
     });
 
     it("saves a different lineup per gameweek, stays on that gameweek; transfers apply from their week on", async () => {

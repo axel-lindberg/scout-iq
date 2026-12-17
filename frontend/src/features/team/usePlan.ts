@@ -341,8 +341,7 @@ export function bestXiNote(s: Plan): string {
   return s.complete ? "Checking the best XI…" : "Empty slots score 0";
 }
 
-export function hint(s: Plan): string {
-  return s.gwIdx === 0
-    ? "Substitutions and the armband save at once; transfers need Save."
-    : `Changes here apply from GW${String(s.gw)} on. Less certain: form as of today.`;
+/** A note for later gameweeks; none for the first. */
+export function hint(s: Plan): string | null {
+  return s.gwIdx === 0 ? null : `Changes here apply from GW${String(s.gw)} on. Less certain: form as of today.`;
 }

@@ -160,10 +160,6 @@ export function Pitch({ s }: { s: Plan }) {
           {draft.bench.map((x, index) => slot(x, { part: "bench", index }, null, index + 1))}
         </ul>
       </div>
-      <figcaption className="ui-caption mt-3 leading-[1.6] font-normal">
-        Click a player, then another, to substitute. Hover a player for C (captain, points ×2), V (vice-captain) and × (sell); + buys. The
-        bottom colour grades the xPts against every player that gameweek: dark green = top 2%, green = top 20%, red = bottom 30%.
-      </figcaption>
     </figure>
   );
 }
