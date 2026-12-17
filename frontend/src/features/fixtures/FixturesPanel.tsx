@@ -4,7 +4,7 @@
  * doubles stack, blanks are dashed. Teams, mode, sort and "Show values" sit above.
  */
 import { useState } from "react";
-import { Shirt } from "../../components/Shirt";
+import { Badge } from "../../components/Badge";
 import { SectionHead } from "../../components/ui/SectionHead";
 import { formatRun, RUN_LABEL, runOf } from "../../lib/fixtureValues";
 import { Blank, Controls, FixturePill, Legend, PageHead, States } from "./parts";
@@ -14,7 +14,7 @@ import { matchCount, useFixturesView } from "./useFixturesView";
 export function FixturesPanel() {
   const v = useFixturesView();
   const [values, setValues] = useState(false);
-  const runs = v.teams.map((t) => runOf(t, v.view.mode));
+  const runs = v.teams.map((t) => runOf(t, v.view.mode, v.blank));
   const lo = Math.min(...runs, 0);
   const hi = Math.max(...runs, lo + 1e-9);
   const n = v.gameweeks.length;
@@ -55,12 +55,12 @@ export function FixturesPanel() {
               <tbody>
                 {v.rows.map((t) => {
                   const m = matchCount(t);
-                  const total = runOf(t, v.view.mode);
+                  const total = runOf(t, v.view.mode, v.blank);
                   return (
                     <tr key={t.id}>
                       <th scope="row" className="text-left">
                         <span className="flex items-center gap-3">
-                          <Shirt teamCode={t.code} size={30} className="h-auto w-[30px] shrink-0" />
+                          <Badge teamCode={t.code} size={30} />
                           <span>
                             <span className="block text-[15px] font-semibold tracking-[-0.01em]">{t.name}</span>
                             <span className="block text-[12px] font-normal text-muted">{t.short_name}</span>
@@ -99,7 +99,7 @@ export function FixturesPanel() {
           </div>
           <p className="ui-caption mt-4 font-normal">
             Overall = projected goal difference (xG − xG conceded), Attack = xG, Defence = clean-sheet chance. Runs add the gameweeks up: a
-            double counts twice, a blank adds nothing. Colours rank each fixture against all of them. Hover a fixture for every number.
+            double counts twice; a blank adds nothing (in Overall it counts as the worst fixture shown). Colours rank each fixture against all of them. Hover a fixture for every number.
           </p>
         </section>
       )}

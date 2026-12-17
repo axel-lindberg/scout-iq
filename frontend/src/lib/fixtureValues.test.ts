@@ -1,5 +1,5 @@
 import { FDR_TEAMS, rated } from "../test/fixtureDifficulty";
-import { cutsFor, describeFixture, formatRun, formatValue, levelFor, runOf, sortByRun, valueOf } from "./fixtureValues";
+import { blankValue, cutsFor, describeFixture, formatRun, formatValue, levelFor, runOf, sortByRun, valueOf } from "./fixtureValues";
 
 const order = (mode: "overall" | "attack" | "defence", o: "easiest" | "hardest" = "easiest") =>
   sortByRun(FDR_TEAMS, mode, o).map((t) => t.short_name);
@@ -22,7 +22,28 @@ describe("fixture values", () => {
     expect(runOf(liv, "attack")).toBeCloseTo(3.9 * 1.47, 6); // four matches
     expect(runOf(sun, "attack")).toBeCloseTo(1.7 * 1.47, 6); // two, then a blank
     expect(formatRun(runOf(sun, "overall"), "overall")).toBe("−0.9");
+    // In goal difference a blank would add 0, beating a negative fixture: it counts as the worst.
+    const worst = blankValue(FDR_TEAMS, "overall");
+    expect(worst).toBeCloseTo(0.7 * 1.47 - 1.47 * 1.3, 6); // SUN at ARS
+    expect(runOf(sun, "overall", worst)).toBeCloseTo(runOf(sun, "overall") + worst, 6);
+    expect(blankValue(FDR_TEAMS, "attack")).toBe(0);
     expect(formatRun(runOf(liv, "defence"), "defence")).toBe("0.89"); // expected clean sheets
+  });
+
+  it("never lets a blank lift a run in goal difference", () => {
+    const team = (id: number, short: string, cells: ReturnType<typeof rated>[][]) => ({
+      id,
+      short_name: short,
+      name: short,
+      code: id,
+      strength: { attack: 1, defence: 1, matches: 10 },
+      totals: { overall: 0, attack: 0, defence: 0 },
+      gameweeks: cells.map((fixtures, i) => ({ gameweek: i + 1, fixtures })),
+    });
+    const weak = () => rated("X", false, 0.8, 0.6); // GD below zero
+    const plays = team(1, "AAA", [[weak()], [weak()], [weak()]]);
+    const blanks = team(2, "BBB", [[weak()], [weak()], []]);
+    expect(sortByRun([blanks, plays], "overall", "easiest").map((t) => t.short_name)).toEqual(["AAA", "BBB"]);
   });
 
   it("sorts by the run of the chosen mode, easiest or hardest first", () => {

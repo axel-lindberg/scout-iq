@@ -7,7 +7,7 @@ import { useSearchParams } from "react-router";
 import type { FixtureTeam } from "../../api/endpoints";
 import { useFixtures } from "../../api/queries";
 import { readView, writeView, type View } from "../../lib/difficulty";
-import { cutsFor, MODES, sortByRun } from "../../lib/fixtureValues";
+import { blankValue, cutsFor, MODES, sortByRun } from "../../lib/fixtureValues";
 
 export function useFixturesView() {
   const q = useFixtures();
@@ -21,13 +21,14 @@ export function useFixturesView() {
   // No known club in the URL (an old link, ?teams=) means every team, not an empty table.
   const chosen = view.teams?.filter((t) => known.has(t)) ?? [];
   const selected = chosen.length === 0 ? null : chosen;
-  const sorted = sortByRun(teams, view.mode, view.order);
+  const blank = blankValue(teams, view.mode);
+  const sorted = sortByRun(teams, view.mode, view.order, blank);
   const cuts = cutsFor(teams, view.mode);
   const rows = sorted.filter((t) => selected === null || selected.includes(t.short_name));
   const byShort = useMemo(() => new Map(teams.map((t) => [t.short_name, t])), [teams]);
   const codeOf = (short: string) => byShort.get(short)?.code ?? null;
   const modeLabel = MODES.find((m) => m.value === view.mode)?.label ?? "Overall";
-  return { ...q, view, setView, teams, sorted, rows, selected, codeOf, byShort, modeLabel, cuts, gameweeks: q.data?.gameweeks ?? [] };
+  return { ...q, view, setView, teams, sorted, rows, selected, codeOf, byShort, modeLabel, cuts, blank, gameweeks: q.data?.gameweeks ?? [] };
 }
 
 export type FixturesView = ReturnType<typeof useFixturesView>;

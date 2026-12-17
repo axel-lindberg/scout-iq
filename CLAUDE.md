@@ -90,8 +90,9 @@ My team: FPL entry endpoints (`fpl_api.fetch_entry_team`) or 15 hand-picked ids 
   `fixtures/` (`FixturesPanel` table, `TeamPicker` dropdown, `useFixturesView` = data + URL state), `status/`, `team/` (`MyTeamPanel`: load by ID or `SquadBuilder`;
   `Planner` = `usePlan` (all planner state, no markup) + `Pitch` + `BuyList` + `parts.tsx` (stats,
   actions, transfer suggestions, weakest, squad table)).
-- `components/` (Card, Tooltip, AvailabilityBadge, `Shirt`; `ui/`: Segmented, Tag/FixtureTags,
-  SectionHead, SearchBox, TrendChart), `lib/`: `shirts.ts` (the only shirt URL),
+- `components/` (Card, Tooltip, AvailabilityBadge, `Shirt`, `Badge`; `ui/`: Segmented, Tag/FixtureTags,
+  SectionHead, SearchBox, TrendChart, MultiTrendChart), `lib/`: `shirts.ts` (the only shirt URL),
+  `badges.ts` (the only club-badge URL: PL square PNGs, not the uneven SVGs),
   `teamStore.ts` (loaded squad + saved plan with a squad/lineup per GW in localStorage; the chat sends
   the first GW's planned squad),
   `squad.ts` (squad rules), `plan.ts` (pure draft logic: slots, swaps, armband, per-GW transfers),
@@ -155,23 +156,28 @@ cd frontend && npm run gen:api       # after changing an API response model
 - API types: routes declare Pydantic response models; `npm run gen:api` writes `frontend/openapi.json`
   and `src/api/schema.gen.ts`; `test_committed_openapi_schema_is_current` fails if they are stale.
 - Frontend: TanStack Query for every call, Tailwind tokens from `styles.css`, accessible markup.
-- Shirts are FPL's Premier League-licensed images, hotlinked by team `code` (not id) via
-  `lib/shirts.ts`; never commit them, and swap in own SVGs there before hosting publicly.
+- Shirts and club badges are Premier League-licensed images, hotlinked by team `code` (not id) via
+  `lib/shirts.ts` / `lib/badges.ts`; never commit them, and swap in own art there before hosting publicly.
 
 ## Current status
 
-- **Frontend redesign done, not yet merged**: one page at a time on `design/predictions-exploration` (from
+- **Frontend redesign done and merged into `development`** (PR #13 + follow-ups), built on `design/predictions-exploration` (from
   `development`); tag `pre-redesign-baseline` = the original UI. Predictions is done (2026-12-17): top 20
   list with shirts + player card (xPts, 5-GW trend, fixtures), name search, header logo "ScoutIQ".
   My team is done (2026-12-17): green pitch + sticky side panel (points, share of the perfect team per
   GW, transfers, bank, Save/Optimise/Reset), suggestions, weakest and squad table below; the chat is a
-  launcher button. Fixtures is done (2026-12-17). The Predictions variants are in git history only.
+  launcher button. Fixtures is done (2026-12-17), with club badges. The Predictions variants are in
+  git history only.
+- Compare (Predictions): 2-4 players, a five-row table (next GW, next 5, per £m, form, minutes; best
+  in bold) beside one line chart of xPts per GW (`MultiTrendChart`: 3 validated hues + grey, a marker
+  shape and end label per player). Asks `/api/compare` for horizon 5.
 
 - Predictions cover the next 5 gameweeks (`/api/predictions?horizon=5`; per-GW rows in the player card).
 - Fixtures page (`/fixtures`): Overall = projected goal difference (xG − xG conceded), Attack = xG,
   Defence = clean-sheet chance, each summed over the run; pills coloured by percentile among all shown
   fixtures (10/20/40/20/10%); "Show values" puts the number in each pill; a Teams dropdown (stays
-  open, Clear) filters. Mode, sort and teams are in the URL.
+  open, Clear) filters. Mode, sort and teams are in the URL. In Overall a blank counts as the worst
+  fixture shown (a 0 would beat a negative goal difference).
 - My team page + `analyze_my_team` + transfer planner on the pitch (hover a player for C / V / ×,
   + buys from a list of affordable players, click two players to swap, Optimise/Save/Reset).
   Substitutions, bench order and the armband save at once; Save is for transfers and bank edits only

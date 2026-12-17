@@ -84,6 +84,7 @@ export function predictions(players: Player[] = PLAYERS, horizon = true): Predic
 export function compared(p: Player): ComparedPlayer {
   return {
     ...p,
+    gameweeks: p.gameweeks ?? gameweeks(p), // the app asks for horizon 5
     recent_form: { avg_points_last5: 6.4, avg_minutes_last3: 88.3, avg_xgi_last5: 0.81, season_avg_points: 5.9, matches_played: 10 },
   };
 }
