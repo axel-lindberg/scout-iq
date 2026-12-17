@@ -87,7 +87,7 @@ My team: FPL entry endpoints (`fpl_api.fetch_entry_team`) or 15 hand-picked ids 
 - `features/`: `predictions/` (ranked list + player card: `PlayerRow`, `PlayerDetail`, `Filters`,
   `usePredictionsState`, client-side name `search.ts` over `/api/players`), `compare/`, `chat/`
   (`ChatPanel` inside `ChatLauncher`, a round button bottom right on Predictions and My team),
-  `fixtures/` (table + `TeamPicker`), `status/`, `team/` (`MyTeamPanel`: load by ID or `SquadBuilder`;
+  `fixtures/` (`FixturesPanel` table, `TeamPicker` dropdown, `useFixturesView` = data + URL state), `status/`, `team/` (`MyTeamPanel`: load by ID or `SquadBuilder`;
   `Planner` = `usePlan` (all planner state, no markup) + `Pitch` + `BuyList` + `parts.tsx` (stats,
   actions, transfer suggestions, weakest, squad table)).
 - `components/` (Card, Tooltip, AvailabilityBadge, `Shirt`; `ui/`: Segmented, Tag/FixtureTags,
@@ -95,14 +95,17 @@ My team: FPL entry endpoints (`fpl_api.fetch_entry_team`) or 15 hand-picked ids 
   `teamStore.ts` (loaded squad + saved plan with a squad/lineup per GW in localStorage; the chat sends
   the first GW's planned squad),
   `squad.ts` (squad rules), `plan.ts` (pure draft logic: slots, swaps, armband, per-GW transfers),
-  `difficulty.ts` (5 colour steps (`--fdr-*` tokens, `LEVEL_FILL`), sorting, URL state),
+  `difficulty.ts` (5 colour steps (`--fdr-*` tokens, `LEVEL_FILL`), the 1.00-rating levels used by
+  Predictions' fixture tags, Fixtures URL state), `fixtureValues.ts` (Fixtures page values: goal
+  difference / xG / clean-sheet chance per fixture, run sums, percentile colour cut-offs),
   `grade.ts` (xPts grade: percentile vs players in contention that GW, same 5 colours).
 - `test/`: fixtures, mocked fetch (`mockApi.ts`), `renderApp()`.
 - Design system (`styles.css`): Apple-like dark only, Axel's tokens (`--bg` charcoal #141416, `--surface*`,
   `--border*`, `--text`/`-2`/`-3`/`-tag`, one accent `--accent` #0a84ff), Inter, radii card 28 / tile 24 /
   media 18 / pill, `ui-*` base classes (card, seg, btn, btn-2, tag, input, section-head, caption, num,
   xpts, check + 44px `check-hit`, table). Rules: `.claude/skills/apple-design/SKILL.md`. Older classes
-  (`.field`, `.btn`, `.heading`, `--ink`/`--muted`/`--line`) stay for Fixtures until it is redone.
+  (`.btn`, `.btn-primary`, `.heading`, `--ink`/`--muted`/`--line`) remain only in `NotFoundPage` and
+  `ComparePanel`.
 
 ## Commands
 
@@ -157,15 +160,18 @@ cd frontend && npm run gen:api       # after changing an API response model
 
 ## Current status
 
-- **In progress: frontend redesign**, one page at a time, on `design/predictions-exploration` (from
+- **Frontend redesign done, not yet merged**: one page at a time on `design/predictions-exploration` (from
   `development`); tag `pre-redesign-baseline` = the original UI. Predictions is done (2026-12-17): top 20
   list with shirts + player card (xPts, 5-GW trend, fixtures), name search, header logo "ScoutIQ".
   My team is done (2026-12-17): green pitch + sticky side panel (points, share of the perfect team per
   GW, transfers, bank, Save/Optimise/Reset), suggestions, weakest and squad table below; the chat is a
-  launcher button. Explored variants are in git history only. Next: Fixtures (new tokens, old layout).
+  launcher button. Fixtures is done (2026-12-17). The Predictions variants are in git history only.
 
 - Predictions cover the next 5 gameweeks (`/api/predictions?horizon=5`; per-GW rows in the player card).
-- Fixtures page (`/fixtures`): difficulty by Overall/Attack/Defense, sortable, team comparison.
+- Fixtures page (`/fixtures`): Overall = projected goal difference (xG − xG conceded), Attack = xG,
+  Defence = clean-sheet chance, each summed over the run; pills coloured by percentile among all shown
+  fixtures (10/20/40/20/10%); "Show values" puts the number in each pill; a Teams dropdown (stays
+  open, Clear) filters. Mode, sort and teams are in the URL.
 - My team page + `analyze_my_team` + transfer planner on the pitch (hover a player for C / V / ×,
   + buys from a list of affordable players, click two players to swap, Optimise/Save/Reset).
   Substitutions, bench order and the armband save at once; Save is for transfers and bank edits only
@@ -261,3 +267,7 @@ cd frontend && npm run gen:api       # after changing an API response model
 - 2026-12-17: My team: lineup changes (subs, bench order, armband) save at once, transfers wait for
   Save, by Axel's choice. A lineup edit in a GW with unsaved transfers waits for Save too (it holds
   the new player). The buy list hides your own players and, by default, ones you can't afford.
+- 2026-12-17: Fixtures shows real quantities, not the 1.00-relative ratings, by Axel's choice:
+  goal difference, xG and clean-sheet chance from the same xG-based fixture strengths (`difficulty.py`;
+  not the points model). Colours are percentiles of the shown fixtures. Predictions' fixture tags
+  still use the ratings' fixed cut-offs.

@@ -1,18 +1,15 @@
 /**
- * Fixture difficulty on the client: colour steps, sorting and the shareable URL state.
- * The ratings themselves are computed in Python (src/scout_iq/difficulty.py); a score of 1.0 is an
- * average fixture and higher is easier, in every mode.
+ * Fixture difficulty on the client: the five colour steps, the 1.00-relative ratings' levels (used
+ * by the Predictions page's fixture tags) and the Fixtures page's shareable URL state. The ratings
+ * are computed in Python (src/scout_iq/difficulty.py). The Fixtures page's own values (goal
+ * difference, xG, clean sheets) are in fixtureValues.ts.
  */
-import type { FixtureTeam, RatedFixture } from "../api/endpoints";
+import type { RatedFixture } from "../api/endpoints";
 
 export type Mode = "overall" | "attack" | "defence";
 export type Order = "easiest" | "hardest";
 
-export const MODES: { value: Mode; label: string; hint: string }[] = [
-  { value: "overall", label: "Overall", hint: "Average of attack and defense" },
-  { value: "attack", label: "Attack", hint: "How easy it is to score: expected goals for vs. average" },
-  { value: "defence", label: "Defense", hint: "How likely a clean sheet is, vs. an average fixture" },
-];
+const MODE_NAME: Record<Mode, string> = { overall: "Overall", attack: "Attack", defence: "Defense" };
 
 /** 1 = very easy ... 5 = very hard. Cut-offs split this season's fixtures roughly 10/20/40/20/10. */
 export type Level = 1 | 2 | 3 | 4 | 5;
@@ -46,24 +43,13 @@ export const LEVEL_FILL: Record<Level, string> = {
 
 export const scoreOf = (f: RatedFixture, mode: Mode): number => f[mode];
 
-/**
- * Easiest run first (highest summed score). Sums, not averages: a double gameweek is two chances to
- * score and a blank is none, so a blank must pull the run down.
- */
-export function sortTeams(teams: readonly FixtureTeam[], mode: Mode, order: Order): FixtureTeam[] {
-  const sign = order === "easiest" ? -1 : 1;
-  return [...teams].sort(
-    (a, b) => sign * (a.totals[mode] - b.totals[mode]) || a.short_name.localeCompare(b.short_name),
-  );
-}
-
 export const label = (f: RatedFixture) => `${f.opponent} (${f.home ? "H" : "A"})`;
 
 /** What the hover shows: the numbers behind the colour. */
 export function describe(f: RatedFixture, mode: Mode): string {
   const pct = Math.round(f.cs_chance * 100);
   return [
-    `${f.home ? "Home" : "Away"} v ${f.opponent_name}: ${LEVEL_NAME[levelOf(scoreOf(f, mode))].toLowerCase()} (${MODES.find((m) => m.value === mode)?.label ?? mode})`,
+    `${f.home ? "Home" : "Away"} v ${f.opponent_name}: ${LEVEL_NAME[levelOf(scoreOf(f, mode))].toLowerCase()} (${MODE_NAME[mode]})`,
     `Attack ${f.attack.toFixed(2)} · xG for ${f.xg_for.toFixed(2)}`,
     `Defense ${f.defence.toFixed(2)} · xG against ${f.xg_against.toFixed(2)}, clean sheet ${pct}%`,
     `Overall ${f.overall.toFixed(2)} (1.00 = average fixture)`,

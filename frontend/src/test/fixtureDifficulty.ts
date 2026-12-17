@@ -2,15 +2,17 @@ import type { FixtureTeam, FixturesResponse, RatedFixture } from "../api/endpoin
 
 export const FDR_GAMEWEEKS = [11, 12, 13];
 
+/** A rated fixture; xG conceded falls as `defence` rises, and the clean-sheet chance is exp(−xGA). */
 export function rated(opponent: string, home: boolean, attack: number, defence: number): RatedFixture {
+  const xga = 1.47 * (2 - defence);
   return {
     opponent,
     opponent_name: `${opponent} FC`,
     home,
     kickoff_time: "2026-11-21T15:00:00+00:00",
     xg_for: attack * 1.47,
-    xg_against: 1.0,
-    cs_chance: 0.37,
+    xg_against: xga,
+    cs_chance: Math.exp(-xga),
     attack,
     defence,
     overall: (attack + defence) / 2,
