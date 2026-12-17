@@ -93,9 +93,10 @@ My team: FPL entry endpoints (`fpl_api.fetch_entry_team`) or 15 hand-picked ids 
   `difficulty.ts` (5 colour steps (`--fdr-*` tokens, `LEVEL_FILL`), sorting, URL state),
   `grade.ts` (xPts grade: percentile vs players in contention that GW, same 5 colours).
 - `test/`: fixtures, mocked fetch (`mockApi.ts`), `renderApp()`.
-- `design-lab/predictions/` (temporary, dev server only): Predictions page design variants A-D, each with
-  its own `tokens.css`, switched by a floating pill or `?variant=a|b|c|d|original`; mounted in `routes.tsx`
-  behind `import.meta.env.DEV` (not in production builds). Removed once a design is chosen.
+- `design-lab/predictions/` (temporary, dev server only): Predictions page layouts A-C in one Apple-like
+  dark style (`shared/theme.css` tokens + `ui-*` base classes, `shared/ui.tsx`, Inter), switched by a
+  floating pill or `?variant=a|b|c|original`; mounted in `routes.tsx` behind `import.meta.env.DEV` (not in
+  production builds). Removed once a design is chosen.
 
 ## Commands
 
@@ -152,7 +153,8 @@ cd frontend && npm run gen:api       # after changing an API response model
 
 - **In progress: frontend redesign**, one page at a time (Predictions, then My team, then Fixtures), on
   `design/predictions-exploration` (from `development`); tag `pre-redesign-baseline` = the original UI.
-  Design rules: `.claude/skills/apple-design/SKILL.md`. Next: Axel picks/mixes variants, then shared tokens
+  Design rules: `.claude/skills/apple-design/SKILL.md`. Round 1 (four styles) was rejected; round 2 = Axel's
+  dark style, three layouts. Next: Axel picks/mixes, then shared tokens
   + base components (Card, Table, Stat, Badge) replace the old Predictions styling and the lab is deleted.
 
 - Predictions cover the next 5 gameweeks (`/api/predictions?horizon=5`, faded columns in the table).
