@@ -1,0 +1,7 @@
+/* Variant C layout tokens (colours, type and radii come from shared/theme.css). */
+html[data-variant="c"] {
+  --c-detail-width: 460px;
+  --c-detail-xpts: 80px;
+  --c-row-xpts: 24px;
+  --c-section-gap: 72px;
+}
