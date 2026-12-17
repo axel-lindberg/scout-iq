@@ -16,10 +16,12 @@ import "./shared/theme.css";
 import { Switcher } from "./Switcher";
 import { readVariant, type VariantId } from "./variants";
 import { VariantA } from "./VariantA";
+import { VariantB } from "./VariantB";
 
 const PAGES: Record<VariantId, () => React.JSX.Element> = {
   original: ScoutPage,
   a: VariantA,
+  b: VariantB,
 };
 
 export default function DesignLab() {
