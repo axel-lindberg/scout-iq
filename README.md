@@ -2,7 +2,7 @@
 
 **An FPL (Fantasy Premier League) scout.** A LightGBM model predicts every player's points for the next five gameweeks. An LLM agent answers questions like *"who should I captain?"* from those predictions and the official injury news. Load your FPL team to get the best XI, captain and transfers, worked out by deterministic code and explained by the agent.
 
-![Predictions table and the chat agent answering "Who should I captain?"](docs/screenshot.png)
+![Predictions: the top 20 players by expected points next gameweek, with club shirts and fixture tags, beside the selected player's card with a five-gameweek trend](docs/screenshot.png)
 
 ## Results
 
@@ -51,15 +51,17 @@ flowchart LR
 - **Agent:** `gpt-4o-mini` with tool calling. Its tools get predictions, compare players, search injury news (**RAG** with OpenAI embeddings) and analyse your team. Every claim must come from a tool result.
 - **My team:** load a team by ID (public data, never a password) or pick 15 players by hand. `team.py` finds the best XI and captain, then scores every legal transfer exactly over five gameweeks (about 0.4 s). This is code, not the LLM, so the rules always hold and the answer can be tested.
 - **Planner:** plan transfers, subs and the captain on the pitch for each of the next five gameweeks. Each gameweek is scored against the best possible team for that week.
-- **Fixture difficulty:** attack and defence strength from our own xG data (FPL's ratings are empty this season), weighted toward recent matches.
+- **Fixture difficulty:** attack and defence strength from our own xG data (FPL's ratings are empty this season), weighted toward recent matches. The Fixtures page shows each fixture's projected goal difference, xG and clean-sheet chance.
 - **App:** FastAPI backend and a React + TypeScript frontend (Vite, TanStack Query, Tailwind). The TypeScript types are generated from the API's OpenAPI schema, and a test fails if they drift.
 
+![Compare: up to four players' expected points per gameweek as lines on one chart, beside a head-to-head table with the best value in each row in bold](docs/compare.png)
+
 <p>
-  <img src="docs/my_team.png" width="49%" alt="My team: the squad on the pitch in club shirts, with predicted points per player and a score for each of the next five gameweeks">
-  <img src="docs/my_team_transfers.png" width="49%" alt="Transfer suggestions with the gain per gameweek">
+  <img src="docs/my_team.png" width="49%" alt="My team: the squad on a green pitch with each player's fixture, predicted points and price, beside a panel with predicted points and each gameweek's share of the perfect team">
+  <img src="docs/my_team_transfers.png" width="49%" alt="Transfer suggestions: sell, buy and the net points gain, with the gain per gameweek, beside the weakest players">
 </p>
 
-![Fixture difficulty: every team's next five gameweeks from very easy (green) to very hard (red)](docs/fixtures.png)
+![Fixtures: every club's next five gameweeks ranked by projected goal difference, each fixture coloured from very easy (green) to very hard (red)](docs/fixtures.png)
 
 ## Things that went wrong
 
