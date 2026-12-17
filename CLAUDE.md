@@ -84,15 +84,29 @@ My team: FPL entry endpoints (`fpl_api.fetch_entry_team`) or 15 hand-picked ids 
   (TanStack Query hooks), `schema.gen.ts` (generated, never edit by hand).
 - `app/`: `routes.tsx` (all pages), `Layout.tsx` (header + outlet).
 - `pages/`: `ScoutPage` (predictions + chat), `MyTeamPage` (team + chat), `FixturesPage`, `NotFoundPage`.
-- `features/`: `predictions/`, `compare/`, `chat/`, `fixtures/` (table + `TeamPicker`), `status/`, `team/`
-  (load by ID, `SquadBuilder`, `Planner` = editable `Pitch` + `PlayerPicker`, `SquadTable`, `Transfers`).
-- `components/` (Card, Tooltip, AvailabilityBadge, `Shirt`), `lib/`: `shirts.ts` (the only shirt URL),
+- `features/`: `predictions/` (ranked list + player card: `PlayerRow`, `PlayerDetail`, `Filters`,
+  `usePredictionsState`, client-side name `search.ts` over `/api/players`), `compare/`, `chat/`
+  (`ChatPanel` inside `ChatLauncher`, a round button bottom right on Predictions and My team),
+  `fixtures/` (`FixturesPanel` table, `TeamPicker` dropdown, `useFixturesView` = data + URL state), `status/`, `team/` (`MyTeamPanel`: load by ID or `SquadBuilder`;
+  `Planner` = `usePlan` (all planner state, no markup) + `Pitch` + `BuyList` + `parts.tsx` (stats,
+  actions, transfer suggestions, weakest, squad table)).
+- `components/` (Card, Tooltip, AvailabilityBadge, `Shirt`, `Badge`; `ui/`: Segmented, Tag/FixtureTags,
+  SectionHead, SearchBox, TrendChart, MultiTrendChart), `lib/`: `shirts.ts` (the only shirt URL),
+  `badges.ts` (the only club-badge URL: PL square PNGs, not the uneven SVGs),
   `teamStore.ts` (loaded squad + saved plan with a squad/lineup per GW in localStorage; the chat sends
   the first GW's planned squad),
   `squad.ts` (squad rules), `plan.ts` (pure draft logic: slots, swaps, armband, per-GW transfers),
-  `difficulty.ts` (5 colour steps (`--fdr-*` tokens, `LEVEL_FILL`), sorting, URL state),
+  `difficulty.ts` (5 colour steps (`--fdr-*` tokens, `LEVEL_FILL`), the 1.00-rating levels used by
+  Predictions' fixture tags, Fixtures URL state), `fixtureValues.ts` (Fixtures page values: goal
+  difference / xG / clean-sheet chance per fixture, run sums, percentile colour cut-offs),
   `grade.ts` (xPts grade: percentile vs players in contention that GW, same 5 colours).
 - `test/`: fixtures, mocked fetch (`mockApi.ts`), `renderApp()`.
+- Design system (`styles.css`): Apple-like dark only, Axel's tokens (`--bg` charcoal #141416, `--surface*`,
+  `--border*`, `--text`/`-2`/`-3`/`-tag`, one accent `--accent` #0a84ff), Inter, radii card 28 / tile 24 /
+  media 18 / pill, `ui-*` base classes (card, seg, btn, btn-2, tag, input, section-head, caption, num,
+  xpts, check + 44px `check-hit`, table). Rules: `.claude/skills/apple-design/SKILL.md`. Older classes
+  (`.btn`, `.btn-primary`, `.heading`, `--ink`/`--muted`/`--line`) remain only in `NotFoundPage` and
+  `ComparePanel`.
 
 ## Commands
 
@@ -142,15 +156,32 @@ cd frontend && npm run gen:api       # after changing an API response model
 - API types: routes declare Pydantic response models; `npm run gen:api` writes `frontend/openapi.json`
   and `src/api/schema.gen.ts`; `test_committed_openapi_schema_is_current` fails if they are stale.
 - Frontend: TanStack Query for every call, Tailwind tokens from `styles.css`, accessible markup.
-- Shirts are FPL's Premier League-licensed images, hotlinked by team `code` (not id) via
-  `lib/shirts.ts`; never commit them, and swap in own SVGs there before hosting publicly.
+- Shirts and club badges are Premier League-licensed images, hotlinked by team `code` (not id) via
+  `lib/shirts.ts` / `lib/badges.ts`; never commit them, and swap in own art there before hosting publicly.
 
 ## Current status
 
-- Predictions cover the next 5 gameweeks (`/api/predictions?horizon=5`, faded columns in the table).
-- Fixtures page (`/fixtures`): difficulty by Overall/Attack/Defense, sortable, team comparison.
-- My team page + `analyze_my_team` + transfer planner on the pitch (sell ×, buy +, subs, captain,
-  Optimise/Save/Reset), all checked on Axel's real team (2026-11-17). Unsaved drafts aren't persisted.
+- **Frontend redesign done and merged into `development`** (PR #13 + follow-ups), built on `design/predictions-exploration` (from
+  `development`); tag `pre-redesign-baseline` = the original UI. Predictions is done (2026-12-17): top 20
+  list with shirts + player card (xPts, 5-GW trend, fixtures), name search, header logo "ScoutIQ".
+  My team is done (2026-12-17): green pitch + sticky side panel (points, share of the perfect team per
+  GW, transfers, bank, Save/Optimise/Reset), suggestions, weakest and squad table below; the chat is a
+  launcher button. Fixtures is done (2026-12-17), with club badges. The Predictions variants are in
+  git history only.
+- Compare (Predictions): 2-4 players, a five-row table (next GW, next 5, per £m, form, minutes; best
+  in bold) beside one line chart of xPts per GW (`MultiTrendChart`: 3 validated hues + grey, a marker
+  shape and end label per player). Asks `/api/compare` for horizon 5.
+
+- Predictions cover the next 5 gameweeks (`/api/predictions?horizon=5`; per-GW rows in the player card).
+- Fixtures page (`/fixtures`): Overall = projected goal difference (xG − xG conceded), Attack = xG,
+  Defence = clean-sheet chance, each summed over the run; pills coloured by percentile among all shown
+  fixtures (10/20/40/20/10%); "Show values" puts the number in each pill; a Teams dropdown (stays
+  open, Clear) filters. Mode, sort and teams are in the URL. In Overall a blank counts as the worst
+  fixture shown (a 0 would beat a negative goal difference).
+- My team page + `analyze_my_team` + transfer planner on the pitch (hover a player for C / V / ×,
+  + buys from a list of affordable players, click two players to swap, Optimise/Save/Reset).
+  Substitutions, bench order and the armband save at once; Save is for transfers and bank edits only
+  (unsaved transfers aren't persisted). Chips show the price under the xPts bar.
 - Pitch GW arrows (‹ ›) step through the 5 predicted GWs; each GW has its own squad, lineup and
   armband (`plan.lineups[gw]`). A transfer in GW k carries into later GWs (`plan.carryForward`, which
   keeps their own transfers), never earlier ones. `plan.planStates` rolls free transfers (left + 1,
@@ -161,7 +192,7 @@ cd frontend && npm run gen:api       # after changing an API response model
 - Pitch chips: dark name bar (`--chip` token); the fixture/xPts bar coloured by the player's xPts that
   GW vs every player above 0.5 xPts (top 2% / 18% / 50% / 20% / bottom 10%; real cut-offs ~4.3,
   3.1, 1.5, 0.8: dark green ~9 players a GW, by Axel's choice). A blank is bottom 10%.
-- Difficulty/grade colours (both themes, white text): #26462e, #427b50, medium unchanged, #8a4243,
+- Difficulty/grade colours (white text): #26462e, #427b50, medium unchanged, #8a4243,
   #572b2a (Axel's palette, 2026-11-20).
 - GW score strip: each GW's lineup points (minus the hit in GW1) as a % of that GW's perfect team;
   click a score to jump to that GW.
@@ -236,3 +267,13 @@ cd frontend && npm run gen:api       # after changing an API response model
   consistent gain is GW1 (last season's regulars, ~190 rows): RMSE 3.05 -> 2.87-2.97 on 2024-25,
   3.13 -> 2.98 on 2025-26. Price (`value`) already carries most of the prior. Runs in
   `results/experiments/priors_*` (4 seasons, 2025-26) and `p5_*_2425` (with 2022-23, 2024-25).
+- 2026-12-17: Frontend redesign in Axel's Apple-like dark style, dark only (the light theme is gone),
+  chosen from rounds of variants. Predictions lists the top 20 (was 30) since name search reaches every
+  player; the model-evaluation strip left the page (results stay in this file and `results/`).
+- 2026-12-17: My team: lineup changes (subs, bench order, armband) save at once, transfers wait for
+  Save, by Axel's choice. A lineup edit in a GW with unsaved transfers waits for Save too (it holds
+  the new player). The buy list hides your own players and, by default, ones you can't afford.
+- 2026-12-17: Fixtures shows real quantities, not the 1.00-relative ratings, by Axel's choice:
+  goal difference, xG and clean-sheet chance from the same xG-based fixture strengths (`difficulty.py`;
+  not the points model). Colours are percentiles of the shown fixtures. Predictions' fixture tags
+  still use the ratings' fixed cut-offs.

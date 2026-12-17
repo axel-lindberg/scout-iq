@@ -41,9 +41,9 @@ describe("helpers", () => {
   });
 
   it("toQuery drops empty and invalid filters", () => {
-    expect(toQuery({ position: "", maxPrice: "", team: "  ", rankBy: "next" })).toEqual({ top_n: 30, horizon: 5 });
+    expect(toQuery({ position: "", maxPrice: "", team: "  ", rankBy: "next" })).toEqual({ top_n: 20, horizon: 5 });
     expect(toQuery({ position: "MID", maxPrice: "7.5", team: " ars ", rankBy: "horizon" })).toEqual({
-      top_n: 30,
+      top_n: 20,
       horizon: 5,
       rank_by: "horizon",
       position: "MID",
