@@ -71,6 +71,19 @@ describe.each(VARIANTS)("variant %s", (_, Page) => {
   });
 });
 
+describe("variant C", () => {
+  it("asks for the top 20 and ticks a player when the area around the circle is clicked", async () => {
+    const calls = api();
+    const user = renderVariant(VariantC);
+    const box = await screen.findByRole("checkbox", { name: "Select Haaland to compare" });
+    expect(calls.callsTo("/api/predictions")[0]?.url.searchParams.get("top_n")).toBe("20");
+    const target = box.closest("label");
+    if (!target) throw new Error("no hit target");
+    await user.click(target);
+    expect(box).toBeChecked();
+  });
+});
+
 describe("variant C player search", () => {
   it("finds players outside the top 30 by name, ignoring accents and case", async () => {
     mockApi({

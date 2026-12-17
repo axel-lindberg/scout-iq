@@ -281,6 +281,29 @@ html[data-theme="lab"] header:has(nav[aria-label="Pages"]) nav a[aria-current="p
 .ui-check:hover:not(:disabled) {
   border-color: var(--text-3);
 }
+.ui-check-hit {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: -12px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  transition: background-color var(--t-surface) var(--ease);
+}
+.ui-check-hit:hover:has(.ui-check:not(:disabled)) {
+  background: var(--surface-3);
+}
+.ui-check-hit:hover .ui-check:not(:disabled) {
+  border-color: var(--text-2);
+}
+.ui-check-hit:active .ui-check:not(:disabled) {
+  transform: scale(0.9);
+}
+.ui-check-hit:has(.ui-check:disabled) {
+  cursor: default;
+}
 .ui-check:checked {
   background: var(--accent-color);
   border-color: var(--accent-color);

@@ -12,11 +12,12 @@ export const MAX_COMPARE = 4;
 const DEBOUNCE_MS = 300;
 export { HORIZON };
 
-export function usePredictionsState() {
+/** `topN`: how many players to ask for (the original page asks for 30; at most 30). */
+export function usePredictionsState({ topN = 30 }: { topN?: number } = {}) {
   const [filters, setFilters] = useState<FilterValues>({ position: "", maxPrice: "", team: "", rankBy: "next" });
   const debouncedPrice = useDebouncedValue(filters.maxPrice, DEBOUNCE_MS);
   const debouncedTeam = useDebouncedValue(filters.team, DEBOUNCE_MS);
-  const query = toQuery({ ...filters, maxPrice: debouncedPrice, team: debouncedTeam });
+  const query = { ...toQuery({ ...filters, maxPrice: debouncedPrice, team: debouncedTeam }), top_n: topN };
   const result = usePredictions(query);
 
   const [selected, setSelected] = useState<string[]>([]);

@@ -11,7 +11,6 @@ import type { Player, PlayerOption } from "../../../api/endpoints";
 import { usePlayers } from "../../../api/queries";
 import type { FilterValues } from "../../../features/predictions/filterValues";
 
-const MAX_HITS = 30;
 const approximate = new WeakSet<Player>();
 
 /** True when the player came from a search and its chance of playing is only fit / doubtful / out. */
@@ -61,7 +60,7 @@ export function matches(o: Pick<PlayerOption, "name" | "full_name">, query: stri
 }
 
 /** Players whose name matches `query`, ranked like the table; null when there is no query. */
-export function usePlayerSearch(query: string, filters: FilterValues) {
+export function usePlayerSearch(query: string, filters: FilterValues, maxHits = 30) {
   const { data, isPending, error } = usePlayers(true);
   const hits = useMemo(() => {
     if (query.trim().length < 2 || !data) return null;
@@ -77,7 +76,7 @@ export function usePlayerSearch(query: string, filters: FilterValues) {
           ? b.expected_points_horizon_adjusted - a.expected_points_horizon_adjusted
           : (b.expected_points[0] ?? 0) - (a.expected_points[0] ?? 0),
       );
-    return { total: found.length, players: found.slice(0, MAX_HITS).map((o) => toPlayer(o, data.gameweeks)) };
-  }, [data, query, filters]);
+    return { total: found.length, players: found.slice(0, maxHits).map((o) => toPlayer(o, data.gameweeks)) };
+  }, [data, query, filters, maxHits]);
   return { hits, searching: query.trim().length >= 2, isPending, error };
 }

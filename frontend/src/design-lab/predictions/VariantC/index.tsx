@@ -16,6 +16,9 @@ import { Chat, CompareCheck, FilterBar, FixtureTags, PlayerTags, SectionHead, St
 import { HORIZON, MAX_COMPARE, usePredictionsState, type PredictionsState } from "../shared/usePredictionsState";
 import "./layout.css";
 
+/** A shorter list than the original's 30: anyone else is one search away. */
+const TOP_N = 20;
+
 type TeamCode = (team: string) => number | null;
 
 /** A search hit that isn't fit only knows "doubtful"/"out": fetch its exact chance and news. */
@@ -180,7 +183,7 @@ function ModelTile() {
 }
 
 export function VariantC() {
-  const s = usePredictionsState();
+  const s = usePredictionsState({ topN: TOP_N });
   const difficulty = useDifficulty();
   const teamCode = useTeamCodes();
   const compareButton = useRef<HTMLButtonElement>(null);
@@ -188,7 +191,7 @@ export function VariantC() {
   // under the row only once a row is tapped (tap again to close).
   const [activeName, setActiveName] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  const search = usePlayerSearch(query, s.filters);
+  const search = usePlayerSearch(query, s.filters, TOP_N);
   // A search lists every matching player (not just the top 30); otherwise the predictions as before.
   const players = search.hits ? search.hits.players : s.players;
   const activeIndex = Math.max(0, players.findIndex((p) => p.full_name === activeName));
