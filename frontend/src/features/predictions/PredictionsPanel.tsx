@@ -1,167 +1,134 @@
+/**
+ * The Predictions page body: a ranked list (top 20, or every player matching a search) on the left;
+ * the chosen player opens in a large card on the right, or under its row on phones.
+ */
 import { useRef, useState } from "react";
-import { usePredictions } from "../../api/queries";
-import { Card } from "../../components/Card";
-import { useDebouncedValue } from "../../lib/useDebouncedValue";
+import { SearchBox } from "../../components/ui/SearchBox";
+import { SectionHead } from "../../components/ui/SectionHead";
 import { ComparePanel } from "../compare/ComparePanel";
+import { useFixtureTags, useTeamCodes } from "./data";
 import { Filters } from "./Filters";
-import { HORIZON, toQuery, type FilterValues } from "./filterValues";
-import { aheadOpacity } from "../../lib/format";
-import { PredictionsTable } from "./PredictionsTable";
+import { HORIZON } from "./filterValues";
+import { PlayerDetail } from "./PlayerDetail";
+import { PlayerRow } from "./PlayerRow";
+import { usePlayerSearch } from "./search";
+import { MAX_COMPARE, usePredictionsState } from "./usePredictionsState";
 
-const MAX_COMPARE = 4;
-const DEBOUNCE_MS = 300;
+const NOTE = `xPts = expected points × chance of playing. Typical error is about 1.9 points per player per match, so treat small differences as ties. Later gameweeks are less certain: they use today's form and only change the opponent and venue. A double adds both fixtures; a blank is 0.`;
 
-function MessageRow({ children, alert = false, cols }: { children: React.ReactNode; alert?: boolean; cols: number }) {
+function Message({ children, alert = false }: { children: React.ReactNode; alert?: boolean }) {
   return (
-    <tbody>
-      <tr>
-        <td colSpan={cols} className={`px-2 py-6 text-center text-sm ${alert ? "text-bad" : "text-muted"}`}>
-          {alert ? <span role="alert">{children}</span> : children}
-        </td>
-      </tr>
-    </tbody>
+    <p role={alert ? "alert" : undefined} className={`py-20 text-center text-[15px] ${alert ? "text-bad" : "text-muted"}`}>
+      {children}
+    </p>
   );
 }
 
 export function PredictionsPanel() {
-  const [filters, setFilters] = useState<FilterValues>({ position: "", maxPrice: "", team: "", rankBy: "next" });
-  // Position applies at once; typed fields wait until the user pauses.
-  const debouncedPrice = useDebouncedValue(filters.maxPrice, DEBOUNCE_MS);
-  const debouncedTeam = useDebouncedValue(filters.team, DEBOUNCE_MS);
-  const query = toQuery({ ...filters, maxPrice: debouncedPrice, team: debouncedTeam });
-  const { data, error, isPending, isPlaceholderData, isFetching, refetch } = usePredictions(query);
-
-  const [selected, setSelected] = useState<string[]>([]);
-  const [comparing, setComparing] = useState<string[] | null>(null);
+  const s = usePredictionsState();
+  const fixtureTags = useFixtureTags();
+  const teamCode = useTeamCodes();
   const compareButton = useRef<HTMLButtonElement>(null);
-  // Later gameweeks (after the next one) get their own columns once the API has sent them.
-  const later = data?.gameweeks?.slice(1) ?? [];
-  const cols = 7 + (later.length > 0 ? later.length + 1 : 0);
+  // The player in the side card (wide screens): the first one until another is picked. On phones
+  // the detail opens under a row once it's tapped, and a second tap closes it.
+  const [cardName, setCardName] = useState<string | null>(null);
+  const [openName, setOpenName] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const search = usePlayerSearch(query, s.filters);
+  const players = search.hits ? search.hits.players : s.players;
+  // Search hits carry /api/players' gameweeks, so they keep their fixtures even if predictions fail.
+  const sv = search.hits && search.gameweeks.length > 0 ? { ...s, gameweeks: search.gameweeks } : s;
+  const activeIndex = Math.max(0, players.findIndex((p) => p.full_name === cardName));
+  const active = players[activeIndex];
 
-  const toggle = (fullName: string, checked: boolean) => {
-    setSelected((s) =>
-      checked ? (s.length < MAX_COMPARE && !s.includes(fullName) ? [...s, fullName] : s) : s.filter((n) => n !== fullName),
+  const count = search.hits
+    ? `${search.hits.total} ${search.hits.total === 1 ? "match" : "matches"}${search.hits.total > search.hits.players.length ? `, top ${search.hits.players.length} shown` : ""}`
+    : s.data
+      ? `Gameweek ${s.data.gameweek} · ${s.players.length} players`
+      : undefined;
+
+  const list = (
+    <div className={`grid items-start gap-10 transition-opacity duration-300 lg:grid-cols-[minmax(0,1fr)_460px] ${s.isPlaceholderData && !search.hits ? "opacity-50" : ""}`}>
+      <ol aria-label={`Players ranked by expected points ${s.filters.rankBy === "horizon" ? `over the next ${HORIZON} gameweeks` : "for the next gameweek"}`} className="-mx-3 flex flex-col">
+        {players.map((p, i) => (
+          <li key={`${p.full_name}-${p.team}`} className="border-b border-divider py-1 last:border-0">
+            <PlayerRow
+              p={p}
+              rank={i + 1}
+              s={sv}
+              active={i === activeIndex}
+              open={p.full_name === openName}
+              fixtureTags={fixtureTags}
+              teamCode={teamCode}
+              onShow={() => {
+                setCardName(p.full_name);
+                setOpenName(openName === p.full_name ? null : p.full_name);
+              }}
+            />
+            {p.full_name === openName && (
+              <div className="px-3 pt-2 pb-4 lg:hidden">
+                <PlayerDetail p={p} rank={i + 1} s={sv} fixtureTags={fixtureTags} teamCode={teamCode} />
+              </div>
+            )}
+          </li>
+        ))}
+      </ol>
+      <aside aria-label="Selected player" className="hidden lg:sticky lg:top-6 lg:block">
+        {active && <PlayerDetail p={active} rank={activeIndex + 1} s={sv} fixtureTags={fixtureTags} teamCode={teamCode} />}
+      </aside>
+    </div>
+  );
+
+  let body: React.ReactNode;
+  if (search.searching) {
+    if (search.hits === null)
+      body = search.error ? <Message alert>Couldn't search players: {search.error.message}</Message> : <Message>Searching…</Message>;
+    else body = players.length === 0 ? <Message>No players match “{query.trim()}” with these filters.</Message> : list;
+  } else if (s.isPending) body = <Message>Loading predictions…</Message>;
+  else if (s.error)
+    body = (
+      <Message alert>
+        Couldn't load predictions: {s.error.message}{" "}
+        <button type="button" className="ui-btn-2 ml-3" onClick={() => void s.refetch()}>
+          Retry
+        </button>
+      </Message>
     );
-  };
-
-  const closeCompare = () => {
-    setComparing(null);
-    compareButton.current?.focus();
-  };
+  else if (s.players.length === 0) body = <Message>No players match these filters.</Message>;
+  else body = list;
 
   return (
-    <Card aria-labelledby="pred-h" className="min-w-0">
-      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-        <h2 id="pred-h" className="heading text-[22px]">
-          Expected points
-        </h2>
-        <p className="text-xs text-muted" aria-live="polite">
-          {isFetching && !isPending ? "Updating…" : ""}
-        </p>
-      </div>
-
-      <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-        <Filters values={filters} onChange={setFilters} />
-        <div className="flex items-center gap-2">
-          {selected.length > 0 && (
-            <button
-              type="button"
-              className="text-xs text-muted underline underline-offset-2 hover:text-ink"
-              onClick={() => {
-                setSelected([]);
-              }}
-            >
-              Clear {selected.length} selected
-            </button>
-          )}
-          <button
-            ref={compareButton}
-            type="button"
-            className="btn"
-            disabled={selected.length < 2}
-            onClick={() => {
-              setComparing([...selected]);
-            }}
-          >
-            {selected.length >= 2 ? `Compare ${selected.length} players` : "Compare selected"}
+    <section aria-labelledby="pred-h">
+      <SectionHead title="Expected points" id="pred-h" count={count}>
+        {s.selected.length > 0 && (
+          <button type="button" className="ui-caption hover:text-ink" onClick={s.clearSelection}>
+            Clear {s.selected.length}
           </button>
-        </div>
+        )}
+        <button ref={compareButton} type="button" className="ui-btn" disabled={!s.canCompare} onClick={s.openCompare}>
+          {s.canCompare ? `Compare ${s.selected.length}` : "Compare"}
+        </button>
+      </SectionHead>
+      <div className="flex flex-col gap-3 py-6">
+        <SearchBox label="Search players" value={query} onChange={setQuery} className="w-full sm:w-[300px]" />
+        <Filters s={s} />
       </div>
       <p className="sr-only" aria-live="polite">
-        {selected.length >= MAX_COMPARE ? `${MAX_COMPARE} players selected, the most you can compare.` : ""}
+        {s.selectionFull ? `${MAX_COMPARE} players selected, the most you can compare.` : ""}
       </p>
-
-      {comparing && <ComparePanel names={comparing} onClose={closeCompare} />}
-
-      <div className="overflow-x-auto">
-        <table className={`w-full ${later.length > 0 ? "min-w-[900px]" : "min-w-[560px]"} border-collapse text-sm [&_td]:border-b [&_td]:border-line`}>
-          <caption className="sr-only">
-            Players ranked by expected points{" "}
-            {filters.rankBy === "horizon" ? `over the next ${HORIZON} gameweeks` : "for the next gameweek"}. Select 2 to {MAX_COMPARE} players to compare them.
-          </caption>
-          <thead>
-            <tr className="text-left text-xs tracking-[0.04em] text-muted uppercase [&_th]:border-b [&_th]:border-line [&_th]:px-2 [&_th]:py-1.5 [&_th]:font-semibold">
-              <th scope="col" className="sticky left-0 z-[1] bg-surface">
-                <span className="sr-only">Compare</span>
-              </th>
-              <th scope="col" className="sticky left-8 z-[1] bg-surface">
-                Player
-              </th>
-              <th scope="col">Pos</th>
-              <th scope="col">Fixture</th>
-              <th scope="col" className="text-right">
-                £m
-              </th>
-              <th scope="col" className="text-right">
-                xPts
-              </th>
-              {later.map((gw, i) => (
-                <th
-                  key={gw}
-                  scope="col"
-                  className="text-right"
-                  style={{ opacity: aheadOpacity(i + 1) }}
-                  title={`${i + 1} gameweek${i ? "s" : ""} after the next: less certain`}
-                >
-                  GW{gw}
-                </th>
-              ))}
-              {later.length > 0 && (
-                <th scope="col" className="text-right">
-                  {later.length + 1} GWs
-                </th>
-              )}
-              <th scope="col">Availability</th>
-            </tr>
-          </thead>
-          {isPending ? (
-            <MessageRow cols={cols}>Loading predictions…</MessageRow>
-          ) : error ? (
-            <MessageRow alert cols={cols}>
-              Couldn't load predictions: {error.message}{" "}
-              <button type="button" className="btn ml-2 text-ink" onClick={() => void refetch()}>
-                Retry
-              </button>
-            </MessageRow>
-          ) : data.players.length === 0 ? (
-            <MessageRow cols={cols}>No players match these filters.</MessageRow>
-          ) : (
-            <PredictionsTable
-              players={data.players}
-              laterGameweeks={later}
-              selected={selected}
-              selectionFull={selected.length >= MAX_COMPARE}
-              onToggle={toggle}
-              stale={isPlaceholderData}
-            />
-          )}
-        </table>
-      </div>
-      <p className="mt-3 text-xs text-muted">
-        xPts = model expected points for the gameweek × chance of playing. Typical error is about 1.9 points per player
-        per match, so treat small differences as ties. Later gameweeks (faded) are less certain: they use each player's
-        form as of today and only change the opponent and venue. A double gameweek adds both fixtures; a blank is 0.
-      </p>
-    </Card>
+      {s.comparing && (
+        <div className="ui-card mb-8 p-7">
+          <ComparePanel
+            names={s.comparing}
+            onClose={() => {
+              s.closeCompare();
+              compareButton.current?.focus();
+            }}
+          />
+        </div>
+      )}
+      {body}
+      <p className="ui-caption mt-8 max-w-[80ch] leading-[1.6] font-normal">{NOTE}</p>
+    </section>
   );
 }

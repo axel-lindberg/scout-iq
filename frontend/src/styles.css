@@ -1,91 +1,95 @@
 @import "tailwindcss";
 
-/* Colour tokens: light by default, dark when the system asks for it. Same palette as the
-   original one-page UI (pitch-green accent), with a few contrast fixes. */
+/*
+ * ScoutIQ design system: minimal, Apple-like dark. Black-ish background, near-white text, grey
+ * secondary text, large confident type, generous whitespace, rounded surfaces and one blue accent.
+ * Dark only. Token values are Axel's (2026-12-17), with the page a charcoal step above pure black
+ * and every surface and border one step above it.
+ */
 :root {
-  --bg: #f2f4f1;
-  --surface: #ffffff;
-  --surface-2: #f7f8f6;
-  --ink: #15181d;
-  --muted: #5a626d;
-  --line: #dde2dc;
-  --accent: #00785a;
-  --accent-strong: #005e46;
-  --accent-soft: #e2f2ec;
+  --bg: #141416;
+  --surface: #1c1c1f;
+  --surface-hover: #242428;
+  --surface-2: #26262a;
+  --surface-3: #333337;
+  --nav-bg: #1e1e21;
+  --border: #28282c;
+  --border-2: #2c2c30;
+  --border-3: #36363a;
+  --border-btn: #46464a;
+  --divider: #26262a;
+  --text: #f5f5f7;
+  --text-2: #a1a1a6;
+  --text-3: #86868b; /* never darker for text */
+  --text-tag: #c7c7cc;
+  /* The one accent: Apple's dark-mode blue, clear of the green/red fixture tags and the yellow doubt
+     badge. 4.7:1 on cards, so fine for text and marks. Fills that carry white text use the deeper
+     --accent-fill (4.7:1 with white). */
+  --accent: #0a84ff;
+  --accent-strong: #409cff;
+  --accent-soft: rgb(10 132 255 / 0.16);
+  --accent-fill: #0071e3;
   --on-accent: #ffffff;
-  --warn: #8a5200;
-  --warn-soft: #fbf0de;
-  --bad: #b3261e;
-  --bad-soft: #fbe7e5;
+  --warn: #ffd60a;
+  --warn-soft: rgb(255 214 10 / 0.12);
+  --bad: #ff6961;
+  --bad-soft: rgb(255 69 58 / 0.14);
+  --ease: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --t-surface: 0.3s;
+  --t-media: 0.5s;
+  --page-max: 1120px;
+  --page-pad: 32px;
+
+  /* Older names, still used by pages not yet redesigned (My team, Fixtures). */
+  --ink: var(--text);
+  --muted: var(--text-3);
+  --line: var(--border);
+
   /* Muted greens so the player chips stand out (Axel's choice): light stripe, then the dark one. */
-  --pitch: #5c8270;
-  --pitch-stripe: #658a76;
-  --pitch-line: rgb(255 255 255 / 0.5);
-  /* Player name bar on the pitch: dark with white text in both themes. */
-  --chip: #15181d;
+  --pitch: #3a5747;
+  --pitch-stripe: #405e4d;
+  --pitch-line: rgb(255 255 255 / 0.22);
+  /* Player name bar on the pitch: dark with white text. */
+  --chip: #0b0e11;
   --chip-ink: #ffffff;
-  /* Fixture difficulty, 1 = very easy ... 5 = very hard (darkest = most extreme); each fill has its
-     own text colour. Greens and reds chosen by Axel, the same in both themes, all with white text
-     (>= 5:1). */
+  /* Fixture difficulty, 1 = very easy ... 5 = very hard (darkest = most extreme). Greens and reds
+     chosen by Axel, all with white text (>= 5:1); medium is a plain tag. */
   --fdr-1: #26462e;
   --fdr-1-ink: #ffffff;
   --fdr-2: #427b50;
   --fdr-2-ink: #ffffff;
-  --fdr-3: #e3e6e2;
-  --fdr-3-ink: #15181d;
+  --fdr-3: var(--surface-2);
+  --fdr-3-ink: var(--text-tag);
   --fdr-4: #8a4243;
   --fdr-4-ink: #ffffff;
   --fdr-5: #572b2a;
   --fdr-5-ink: #ffffff;
-  color-scheme: light;
+  color-scheme: dark;
 }
-
-@media (prefers-color-scheme: dark) {
+@media (max-width: 640px) {
   :root {
-    --bg: #101418;
-    --surface: #181e24;
-    --surface-2: #1d242b;
-    --ink: #e7ebef;
-    --muted: #9aa5b0;
-    --line: #2a333c;
-    --accent: #3fc59a;
-    --accent-strong: #62d6af;
-    --accent-soft: #16302a;
-    --on-accent: #06261c;
-    --warn: #e3a54a;
-    --warn-soft: #33281a;
-    --bad: #ef7d75;
-    --bad-soft: #3a1f1e;
-    --pitch: #5c8270;
-    --pitch-stripe: #658a76;
-    --pitch-line: rgb(255 255 255 / 0.4);
-    --chip: #0b0e11;
-    --chip-ink: #ffffff;
-    /* As in light mode, the darkest shades are the extremes: deep green = very easy, deep red = very hard. */
-    --fdr-1: #26462e;
-    --fdr-1-ink: #ffffff;
-    --fdr-2: #427b50;
-    --fdr-2-ink: #ffffff;
-    --fdr-3: #3a434c;
-    --fdr-3-ink: #eef1f4;
-    --fdr-4: #8a4243;
-    --fdr-4-ink: #ffffff;
-    --fdr-5: #572b2a;
-    --fdr-5-ink: #ffffff;
-    color-scheme: dark;
+    --page-pad: 20px;
   }
 }
 
 @theme inline {
   --color-bg: var(--bg);
   --color-surface: var(--surface);
+  --color-surface-hover: var(--surface-hover);
   --color-surface-2: var(--surface-2);
-  --color-ink: var(--ink);
-  --color-muted: var(--muted);
-  --color-line: var(--line);
+  --color-surface-3: var(--surface-3);
+  --color-nav: var(--nav-bg);
+  --color-divider: var(--divider);
+  --color-border-btn: var(--border-btn);
+  --color-ink: var(--text);
+  --color-ink-2: var(--text-2);
+  --color-muted: var(--text-3);
+  --color-tag: var(--text-tag);
+  --color-line: var(--border);
   --color-accent: var(--accent);
   --color-accent-strong: var(--accent-strong);
   --color-accent-soft: var(--accent-soft);
+  --color-accent-fill: var(--accent-fill);
   --color-on-accent: var(--on-accent);
   --color-warn: var(--warn);
   --color-warn-soft: var(--warn-soft);
@@ -105,9 +109,17 @@
   --color-fdr-5: var(--fdr-5);
   --color-fdr-5-ink: var(--fdr-5-ink);
 
-  --font-display: "Barlow Condensed", "Arial Narrow", sans-serif;
-  --font-sans: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+
+/* Radii as real variables too (used by the ui-* classes): rounded-card / -tile / -media / -pill. */
+@theme {
+  --radius-card: 28px;
+  --radius-tile: 24px;
+  --radius-media: 18px;
+  --radius-pill: 999px;
 }
 
 @layer base {
@@ -116,10 +128,11 @@
   }
   body {
     background: var(--bg);
-    color: var(--ink);
+    color: var(--text);
     font-size: 15px;
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
   :focus-visible {
     outline: 2px solid var(--accent);
@@ -136,6 +149,7 @@
   }
 }
 
+/* Base components. In the components layer, so utilities on the same element still win. */
 @layer components {
   /* Mown stripes plus halfway line, centre circle and penalty boxes, drawn with gradients. */
   .pitch {
@@ -152,22 +166,25 @@
     border: 2px solid var(--pitch-line);
     border-top: 0;
   }
+  /* Headings on pages not yet redesigned. */
   .heading {
-    font-family: var(--font-display);
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.03em;
-    line-height: 1.1;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    line-height: 1.15;
   }
+
+  /* Older form controls (My team, Fixtures, chat), in the new shapes. */
   .field {
-    border: 1px solid var(--line);
-    background: var(--surface);
-    border-radius: 0.5rem;
-    padding: 0.375rem 0.625rem;
+    border: 1px solid transparent;
+    background: var(--nav-bg);
+    border-radius: 12px;
+    padding: 0.375rem 0.75rem;
     min-height: 2.25rem;
+    transition: border-color var(--t-surface) var(--ease);
   }
-  .field:hover:not(:disabled) {
-    border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  .field:hover:not(:disabled),
+  .field:focus {
+    border-color: var(--border-btn);
   }
   .field:disabled {
     opacity: 0.55;
@@ -177,31 +194,264 @@
     align-items: center;
     justify-content: center;
     gap: 0.375rem;
-    border: 1px solid var(--line);
-    background: var(--surface);
-    border-radius: 0.5rem;
-    padding: 0.375rem 0.75rem;
+    border: 1px solid var(--border-btn);
+    border-radius: 999px;
+    padding: 0.375rem 1rem;
     min-height: 2.25rem;
-    font-weight: 500;
-    transition:
-      border-color 120ms,
-      background-color 120ms;
+    font-weight: 600;
+    transition: background-color var(--t-surface) var(--ease), transform 100ms var(--ease);
   }
   .btn:hover:not(:disabled) {
-    border-color: var(--accent);
+    background: var(--surface-hover);
+  }
+  .btn:active:not(:disabled) {
+    transform: scale(0.97);
   }
   .btn:disabled {
-    opacity: 0.5;
+    opacity: 0.4;
   }
   .btn-primary {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: var(--on-accent);
+    background: var(--text);
+    border-color: var(--text);
+    color: #000000;
   }
   .btn-primary:hover:not(:disabled) {
-    background: var(--accent-strong);
-    border-color: var(--accent-strong);
+    background: #ffffff;
   }
+
+  .ui-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    transition: background-color var(--t-surface) var(--ease), transform var(--t-surface) var(--ease);
+  }
+  .ui-card-hover:hover {
+    background: var(--surface-hover);
+    transform: translateY(-2px);
+  }
+  .ui-tile {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-tile);
+  }
+
+  .ui-seg {
+    display: inline-flex;
+    gap: 2px;
+    padding: 4px;
+    background: var(--nav-bg);
+    border-radius: var(--radius-pill);
+  }
+  .ui-seg > button {
+    min-height: 32px;
+    padding: 0 14px;
+    border-radius: var(--radius-pill);
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--text-2);
+    transition: background-color var(--t-surface) var(--ease), color var(--t-surface) var(--ease), transform 100ms var(--ease);
+  }
+  .ui-seg > button:hover {
+    color: var(--text);
+  }
+  .ui-seg > button[aria-pressed="true"] {
+    background: var(--surface-3);
+    color: var(--text);
+  }
+
+  .ui-btn,
+  .ui-btn-2 {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 40px;
+    padding: 0 20px;
+    border-radius: var(--radius-pill);
+    font-size: 15px;
+    font-weight: 600;
+    transition: background-color var(--t-surface) var(--ease), border-color var(--t-surface) var(--ease), transform 100ms var(--ease);
+  }
+  .ui-btn {
+    background: var(--text);
+    color: #000000;
+  }
+  .ui-btn-2 {
+    border: 1px solid var(--border-btn);
+    color: var(--text);
+  }
+  .ui-btn-2:hover:not(:disabled) {
+    background: var(--surface-hover);
+  }
+  .ui-btn:disabled,
+  .ui-btn-2:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+  .ui-btn:active:not(:disabled),
+  .ui-btn-2:active:not(:disabled),
+  .ui-seg > button:active,
+  .ui-press:active {
+    transform: scale(0.97);
+  }
+  .ui-press {
+    transition: transform 100ms var(--ease), background-color var(--t-surface) var(--ease);
+  }
+
+  .ui-tag {
+    display: inline-flex;
+    align-items: center;
+    height: 22px;
+    padding: 0 9px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-2);
+    color: var(--text-tag);
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  .ui-input {
+    min-height: 40px;
+    padding: 0 16px;
+    border-radius: var(--radius-pill);
+    background: var(--nav-bg);
+    border: 1px solid transparent;
+    color: var(--text);
+    font-size: 14px;
+    transition: border-color var(--t-surface) var(--ease);
+  }
+  .ui-input::placeholder {
+    color: var(--text-3);
+  }
+  .ui-input:hover,
+  .ui-input:focus {
+    border-color: var(--border-btn);
+  }
+
+  .ui-section-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--divider);
+  }
+  .ui-h2 {
+    font-size: 28px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    line-height: 1.15;
+  }
+  .ui-count {
+    font-size: 14px;
+    color: var(--text-3);
+  }
+  .ui-caption {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-3);
+  }
+  .ui-num {
+    font-variant-numeric: tabular-nums;
+  }
+  .ui-xpts {
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    line-height: 1;
+  }
+
+  .ui-check {
+    appearance: none;
+    flex: none;
+    width: 20px;
+    height: 20px;
+    border-radius: var(--radius-pill);
+    border: 1.5px solid var(--border-btn);
+    display: inline-grid;
+    place-content: center;
+    transition: background-color var(--t-surface) var(--ease), border-color var(--t-surface) var(--ease), transform 100ms var(--ease);
+  }
+  .ui-check::after {
+    content: "";
+    width: 9px;
+    height: 5px;
+    border: 2px solid #ffffff;
+    border-top: 0;
+    border-right: 0;
+    transform: translateY(-1px) rotate(-45deg);
+    opacity: 0;
+  }
+  .ui-check:hover:not(:disabled) {
+    border-color: var(--text-3);
+  }
+  .ui-check-hit {
+    flex: none;
+    display: inline-grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin: -12px;
+    border-radius: var(--radius-pill);
+    cursor: pointer;
+    transition: background-color var(--t-surface) var(--ease);
+  }
+  .ui-check-hit:hover:has(.ui-check:not(:disabled)) {
+    background: var(--surface-3);
+  }
+  .ui-check-hit:hover .ui-check:not(:disabled) {
+    border-color: var(--text-2);
+  }
+  .ui-check-hit:active .ui-check:not(:disabled) {
+    transform: scale(0.9);
+  }
+  .ui-check-hit:has(.ui-check:disabled) {
+    cursor: default;
+  }
+  .ui-check:checked {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+  .ui-check:checked::after {
+    opacity: 1;
+  }
+  .ui-check:active:not(:disabled) {
+    transform: scale(0.9);
+  }
+  .ui-check:disabled {
+    opacity: 0.3;
+  }
+
+  /* Table rows: 1px dividers only, generous height, hover = surface-hover. */
+  .ui-table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  .ui-table thead th {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-3);
+    text-align: left;
+    padding: 0 12px 12px;
+    white-space: nowrap;
+  }
+  .ui-table td,
+  .ui-table tbody th {
+    padding: 0 12px;
+    height: 68px;
+    border-top: 1px solid var(--divider);
+    white-space: nowrap;
+  }
+  .ui-table tbody tr {
+    transition: background-color var(--t-surface) var(--ease);
+  }
+  .ui-table tbody tr:hover,
+  .ui-table tbody tr[data-selected="true"] {
+    background: var(--surface-hover);
+  }
+
+
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -212,5 +462,8 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+  .ui-card-hover:hover {
+    transform: none;
   }
 }

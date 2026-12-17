@@ -1,8 +1,10 @@
 import type { PredictionsQuery } from "../../api/endpoints";
 
 export const POSITIONS = ["GK", "DEF", "MID", "FWD"] as const;
-/** Gameweeks requested for the table: the next one plus the four after it. */
+/** Gameweeks requested for the list: the next one plus the four after it. */
 export const HORIZON = 5;
+/** Players listed; anyone else is one search away. */
+export const TOP_N = 20;
 
 /** What the filter inputs hold: raw strings, exactly as typed. */
 export interface FilterValues {
@@ -17,7 +19,7 @@ export interface FilterValues {
 export function toQuery(values: FilterValues): PredictionsQuery {
   const price = Number(values.maxPrice);
   return {
-    top_n: 30,
+    top_n: TOP_N,
     horizon: HORIZON,
     rank_by: values.rankBy === "horizon" ? "horizon" : undefined,
     position: values.position || undefined,

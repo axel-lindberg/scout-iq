@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { routes } from "../app/routes";
@@ -15,4 +15,9 @@ export function renderApp(path = "/") {
     </QueryClientProvider>,
   );
   return { ...utils, user, router };
+}
+
+/** Open the floating chat (the round button in the corner). */
+export async function openChat(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole("button", { name: "Ask the scout" }));
 }

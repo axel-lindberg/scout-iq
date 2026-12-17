@@ -1,19 +1,15 @@
+/**
+ * The My team page body: load a team by FPL ID or pick 15 by hand; once loaded, its name, rank,
+ * bank and free transfers, then the planner.
+ */
 import { useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import type { TeamAnalysis } from "../../api/endpoints";
 import { queryKeys, useLoadTeam } from "../../api/queries";
-import { Card } from "../../components/Card";
-import {
-  rememberedTeamId,
-  rememberTeamId,
-  requestFor,
-  saveTeam,
-  useSavedTeam,
-  type SavedTeam,
-} from "../../lib/teamStore";
-import { Planner } from "./Planner";
 import { SquadBuilder } from "./SquadBuilder";
 import { TeamSettings } from "./TeamSettings";
+import { rememberedTeamId, rememberTeamId, requestFor, saveTeam, useSavedTeam, type SavedTeam } from "../../lib/teamStore";
+import { Planner } from "./Planner";
 
 function LoadById({ onLoaded }: { onLoaded: (a: TeamAnalysis) => void }) {
   const id = useId();
@@ -38,19 +34,19 @@ function LoadById({ onLoaded }: { onLoaded: (a: TeamAnalysis) => void }) {
 
   return (
     <form
-      className="flex flex-wrap items-end gap-2"
+      className="flex flex-col gap-3"
       onSubmit={(e) => {
         e.preventDefault();
         void submit();
       }}
     >
-      <div className="flex flex-col gap-1">
-        <label htmlFor={`${id}-id`} className="text-xs font-medium text-muted">
-          FPL team ID
-        </label>
+      <label htmlFor={`${id}-id`} className="ui-caption">
+        FPL team ID
+      </label>
+      <div className="flex flex-wrap gap-3">
         <input
           id={`${id}-id`}
-          className="field w-40 tabular-nums"
+          className="ui-input ui-num w-48"
           inputMode="numeric"
           autoComplete="off"
           placeholder="e.g. 1234567"
@@ -61,21 +57,21 @@ function LoadById({ onLoaded }: { onLoaded: (a: TeamAnalysis) => void }) {
             setTeamId(e.target.value);
           }}
         />
+        <button type="submit" className="ui-btn" disabled={load.isPending}>
+          {load.isPending ? "Loading…" : "Load team"}
+        </button>
       </div>
-      <button type="submit" className="btn btn-primary" disabled={load.isPending}>
-        {load.isPending ? "Loading…" : "Load team"}
-      </button>
-      <p id={`${id}-help`} className="w-full text-xs text-muted">
-        The number in your Points page address: fantasy.premierleague.com/entry/<b>1234567</b>/event/… Public data
-        only: scout-iq never asks for your FPL password.
+      <p id={`${id}-help`} className="max-w-[60ch] text-[13px] leading-[1.5] text-muted">
+        The number in your Points page address: fantasy.premierleague.com/entry/
+        <b className="text-ink-2">1234567</b>/event/… Public data only: ScoutIQ never asks for your FPL password.
       </p>
       {invalid && (
-        <p role="alert" className="w-full text-sm text-bad">
+        <p role="alert" className="text-[14px] text-bad">
           A team ID is a whole number, like 1234567.
         </p>
       )}
       {load.error && !invalid && (
-        <p role="alert" className="w-full text-sm text-bad">
+        <p role="alert" className="text-[14px] text-bad">
           Couldn't load the team: {load.error.message}
         </p>
       )}
@@ -83,12 +79,12 @@ function LoadById({ onLoaded }: { onLoaded: (a: TeamAnalysis) => void }) {
   );
 }
 
-/** The My team page body: load or pick a squad, then the analysis. */
+/** The page: title row, load/build forms or the loaded team's facts, then the variant's planner. */
 export function MyTeamPanel() {
   const team = useSavedTeam();
   const queryClient = useQueryClient();
   const [building, setBuilding] = useState(false);
-  const [changing, setChanging] = useState(false); // load-team form open while a team is loaded
+  const [changing, setChanging] = useState(false);
 
   const onLoaded = (a: TeamAnalysis) => {
     const t: SavedTeam = {
@@ -99,94 +95,113 @@ export function MyTeamPanel() {
       entry: a.entry ?? null,
       plan: null,
     };
-    queryClient.setQueryData(queryKeys.team(requestFor(t)), a); // no second request for the same squad
+    queryClient.setQueryData(queryKeys.team(requestFor(t)), a);
     saveTeam(t);
     setBuilding(false);
     setChanging(false);
   };
-
   const onBuilt = (ids: number[]) => {
-    saveTeam({ source: "manual", playerIds: ids, bank: team?.bank ?? 0, freeTransfers: team?.freeTransfers ?? 1, entry: null, plan: null });
+    saveTeam({
+      source: "manual",
+      playerIds: ids,
+      bank: team?.bank ?? 0,
+      freeTransfers: team?.freeTransfers ?? 1,
+      entry: null,
+      plan: null,
+    });
     setBuilding(false);
     setChanging(false);
   };
-
   const entry = team?.entry;
+
   return (
-    <div className="min-w-0 space-y-4">
-      <Card aria-labelledby="team-h">
-        <h2 id="team-h" className="heading mb-3 text-[22px]">
-          My team
-        </h2>
-        {building ? (
-          <SquadBuilder
-            initial={team?.playerIds ?? []}
-            onDone={onBuilt}
-            onCancel={() => {
-              setBuilding(false);
-            }}
-          />
-        ) : (!team || changing) && (
-          <div className="space-y-3">
-            <LoadById onLoaded={onLoaded} />
-            <p className="text-sm">
-              <span className="text-muted">No team ID?</span>{" "}
-              <button
-                type="button"
-                className="underline underline-offset-2 hover:text-accent"
-                onClick={() => {
-                  setBuilding(true);
-                }}
-              >
-                {team ? "Edit the squad by hand" : "Pick your 15 players by hand"}
-              </button>
-            </p>
-          </div>
-        )}
-        {team && !building && (
-          <div className={`space-y-3 ${changing ? "mt-4 border-t border-line pt-3" : ""}`}>
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <p className="text-sm">
+    <div className="pt-1 sm:pt-3">
+      <section aria-labelledby="team-h">
+        <div className="ui-section-head flex-wrap">
+          <div className="min-w-0">
+            <h2 id="team-h" className="ui-h2">
+              {team && !building ? (entry?.team_name ?? "My team") : "My team"}
+            </h2>
+            {team && !building && (
+              <p className="mt-1 text-[14px] text-muted">
                 {entry ? (
                   <>
-                    <span className="font-semibold">{entry.team_name}</span>{" "}
-                    <span className="text-muted">
-                      · squad at the GW{entry.picks_gameweek} deadline
-                      {entry.overall_rank ? ` · overall rank ${entry.overall_rank.toLocaleString()}` : ""}
-                    </span>
+                    Squad at the GW{entry.picks_gameweek} deadline
+                    {entry.overall_rank ? ` · overall rank ${entry.overall_rank.toLocaleString()}` : ""}
                   </>
                 ) : (
-                  <span className="font-semibold">Squad picked by hand</span>
+                  "Squad picked by hand"
                 )}
               </p>
-              <span className="flex gap-3">
-                <button
-                  type="button"
-                  className="text-xs text-muted underline underline-offset-2 hover:text-ink"
-                  aria-expanded={changing}
-                  onClick={() => {
-                    setChanging((c) => !c);
-                  }}
-                >
-                  {changing ? "Keep this team" : "Change team"}
-                </button>
-                <button
-                  type="button"
-                  className="text-xs text-muted underline underline-offset-2 hover:text-ink"
-                  onClick={() => {
-                    saveTeam(null);
-                    setChanging(false);
-                  }}
-                >
-                  Forget this team
-                </button>
-              </span>
+            )}
+          </div>
+          {team && !building && (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                className="ui-btn-2 min-h-9 px-4 text-[13px]"
+                aria-expanded={changing}
+                onClick={() => {
+                  setChanging((c) => !c);
+                }}
+              >
+                {changing ? "Keep this team" : "Change team"}
+              </button>
+              <button
+                type="button"
+                aria-label="Forget this team"
+                className="ui-press rounded-full px-3 py-2 text-[13px] font-medium text-muted hover:text-ink"
+                onClick={() => {
+                  saveTeam(null);
+                  setChanging(false);
+                }}
+              >
+                Forget
+              </button>
             </div>
+          )}
+        </div>
+
+        {building ? (
+          <div className="ui-card mt-6 p-6 sm:p-8">
+            <SquadBuilder
+              initial={team?.playerIds ?? []}
+              onDone={onBuilt}
+              onCancel={() => {
+                setBuilding(false);
+              }}
+            />
+          </div>
+        ) : (
+          (!team || changing) && (
+            <div className={`mt-6 grid gap-6 ${team ? "" : "py-6"} sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end`}>
+              <LoadById onLoaded={onLoaded} />
+              <p className="text-[14px]">
+                <span className="text-muted">No team ID?</span>{" "}
+                <button
+                  type="button"
+                  className="font-medium text-accent hover:text-accent-strong"
+                  onClick={() => {
+                    setBuilding(true);
+                  }}
+                >
+                  {team ? "Edit the squad by hand" : "Pick your 15 players by hand"}
+                </button>
+              </p>
+            </div>
+          )
+        )}
+        {team && !building && (
+          <div className="mt-5">
             <TeamSettings key={`${team.source}-${team.playerIds.join(",")}`} team={team} />
           </div>
         )}
-      </Card>
-      {team && !building && <Planner team={team} />}
+      </section>
+      {team && !building && (
+        <div className="mt-8">
+          <Planner team={team} />
+        </div>
+      )}
     </div>
   );
 }

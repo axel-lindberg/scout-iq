@@ -11,21 +11,21 @@ const PAGES = [
 export function StatusHeader() {
   const { data, error, isPending } = useStatus();
   return (
-    <header className="border-t-4 border-b border-t-accent border-b-line bg-surface">
-      <div className="mx-auto flex max-w-[1400px] flex-wrap items-baseline gap-x-5 gap-y-1 px-4 py-3 sm:px-6">
-        <h1 className="heading text-[26px] tracking-[0.02em]">
+    <header className="border-b border-divider bg-bg">
+      <div className="mx-auto flex max-w-[calc(var(--page-max)+2*var(--page-pad))] flex-wrap items-center gap-x-5 gap-y-2 px-(--page-pad) py-3.5">
+        <h1 className="text-[26px] leading-none font-semibold tracking-[-0.02em]">
           <Link to="/" className="rounded-sm">
-            scout<span className="text-accent">-iq</span>
+            Scout<span className="font-bold tracking-[-0.01em] text-accent">IQ</span>
           </Link>
         </h1>
-        <nav aria-label="Pages" className="flex gap-1 text-sm">
+        <nav aria-label="Pages" className="flex gap-0.5 rounded-full bg-nav p-1 text-[14px]">
           {PAGES.map(({ to, label }) => (
             <NavLink
               key={to}
               to={to}
               end
               className={({ isActive }) =>
-                `rounded-md px-2 py-0.5 font-medium ${isActive ? "bg-accent-soft text-accent-strong" : "text-muted hover:text-ink"}`
+                `rounded-full px-3.5 py-1.5 font-medium transition-colors duration-300 ${isActive ? "bg-surface-3 text-ink" : "text-ink-2 hover:text-ink"}`
               }
             >
               {label}
@@ -35,13 +35,12 @@ export function StatusHeader() {
         {isPending && <p className="text-sm text-muted">Loading…</p>}
         {error && (
           <p role="alert" className="text-sm">
-            <span className="heading text-lg text-bad">Couldn't reach the server</span>{" "}
-            <span className="text-muted">{error.message}</span>
+            <span className="font-semibold text-bad">Couldn't reach the server</span> <span className="text-muted">{error.message}</span>
           </p>
         )}
         {data && (
           <>
-            <p className="heading text-lg font-semibold tracking-[0.04em]">
+            <p className="text-[17px] font-semibold tracking-[-0.01em]">
               {data.season} · Gameweek {data.gameweek}
             </p>
             <p className="text-[13px] text-muted">

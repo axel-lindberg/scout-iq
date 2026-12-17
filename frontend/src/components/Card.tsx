@@ -1,12 +1,8 @@
 import type { ComponentPropsWithoutRef } from "react";
 
-export function Card({ className = "", ...props }: ComponentPropsWithoutRef<"section">) {
-  return (
-    <section
-      className={`rounded-xl border border-line bg-surface p-4 shadow-[0_1px_2px_rgb(0_0_0/0.04)] sm:p-5 ${className}`}
-      {...props}
-    />
-  );
+/** The design system's card: surface, 1px border, 28px corners. `hover` lifts it like a link. */
+export function Card({ className = "", hover = false, ...props }: ComponentPropsWithoutRef<"section"> & { hover?: boolean }) {
+  return <section className={`ui-card p-6 sm:p-7 ${hover ? "ui-card-hover" : ""} ${className}`} {...props} />;
 }
 
 export function ErrorText({ children }: { children: React.ReactNode }) {
