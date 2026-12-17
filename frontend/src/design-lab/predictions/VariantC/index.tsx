@@ -10,8 +10,9 @@ import { AvailabilityBadge } from "../../../components/AvailabilityBadge";
 import { Shirt } from "../../../components/Shirt";
 import { ComparePanel } from "../../../features/compare/ComparePanel";
 import { availability } from "../../../lib/format";
-import { NOTE, perGw, useDifficulty, useModelStats, useTeamCodes, type Difficulty } from "../shared/data";
+import { fixtureOf, NOTE, perGw, useDifficulty, useModelStats, useTeamCodes, type Difficulty } from "../shared/data";
 import { isApproximate, usePlayerSearch } from "../shared/search";
+import { TrendChart } from "../shared/TrendChart";
 import { Chat, CompareCheck, FilterBar, FixtureTags, PlayerTags, SectionHead, Status, Tag } from "../shared/ui";
 import { HORIZON, MAX_COMPARE, usePredictionsState, type PredictionsState } from "../shared/usePredictionsState";
 import "./layout.css";
@@ -32,7 +33,6 @@ function useExact(p: Player): Player {
 function Detail({ p: shown, rank, s, difficulty, teamCode }: { p: Player; rank: number; s: PredictionsState; difficulty: Difficulty; teamCode: TeamCode }) {
   const p = useExact(shown);
   const xs = perGw(p, s.gameweeks);
-  const max = Math.max(1, ...xs);
   const selected = s.isSelected(p.full_name);
   return (
     <article aria-label={`${p.name} details`} className="ui-card p-6 sm:p-8">
@@ -69,14 +69,18 @@ function Detail({ p: shown, rank, s, difficulty, teamCode }: { p: Player; rank: 
         )}
       </div>
 
-      <ol aria-label={`Next ${s.gameweeks.length} gameweeks`} className="mt-8 border-t border-(--divider)">
+      <div className="mt-8">
+        <TrendChart
+          label={`${p.name}: expected points over the next ${s.gameweeks.length} gameweeks`}
+          points={s.gameweeks.map((gw, i) => ({ gameweek: gw, value: xs[i] ?? 0, fixture: fixtureOf(p, gw, i) }))}
+        />
+      </div>
+
+      <ol aria-label={`Next ${s.gameweeks.length} gameweeks`} className="mt-6 border-t border-(--divider)">
         {s.gameweeks.map((gw, i) => (
-          <li key={gw} className="grid grid-cols-[52px_92px_minmax(40px,1fr)_40px] items-center gap-3 border-b border-(--divider) py-3.5">
+          <li key={gw} className="grid grid-cols-[52px_minmax(0,1fr)_48px] items-center gap-3 border-b border-(--divider) py-3.5">
             <span className="ui-caption">GW{gw}</span>
             <FixtureTags tags={difficulty(p, gw, i)} />
-            <span className="h-1.5 overflow-hidden rounded-full bg-(--surface-2)" aria-hidden="true">
-              <span className="block h-full rounded-full" style={{ width: `${(100 * (xs[i] ?? 0)) / max}%`, background: i === 0 ? "var(--accent-color)" : "var(--text-3)" }} />
-            </span>
             <span className="ui-num text-right text-[17px] font-semibold">{(xs[i] ?? 0).toFixed(1)}</span>
           </li>
         ))}
@@ -161,27 +165,6 @@ function SearchBox({ value, onChange }: { value: string; onChange: (v: string) =
   );
 }
 
-function ModelTile() {
-  const m = useModelStats();
-  if (!m) return null;
-  return (
-    <dl aria-label="Model evaluation" className="ui-tile grid grid-cols-3 gap-4 p-6">
-      {(
-        [
-          [m.mae.toFixed(2), "Avg error"],
-          [m.improvement !== null ? `${(m.improvement * 100).toFixed(1)}%` : "–", "vs average"],
-          [m.captain !== null ? m.captain.toFixed(1) : "–", "Captain pts"],
-        ] as const
-      ).map(([v, l]) => (
-        <div key={l} className="flex flex-col-reverse gap-1">
-          <dt className="ui-caption">{l}</dt>
-          <dd className="ui-num text-[22px] font-semibold tracking-[-0.02em]">{v}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
 export function VariantC() {
   const s = usePredictionsState({ topN: TOP_N });
   const difficulty = useDifficulty();
@@ -230,7 +213,6 @@ export function VariantC() {
       </ol>
       <aside aria-label="Selected player" className="hidden flex-col gap-4 lg:sticky lg:top-6 lg:flex">
         {active && <Detail p={active} rank={activeIndex + 1} s={s} difficulty={difficulty} teamCode={teamCode} />}
-        <ModelTile />
       </aside>
     </div>
   );
@@ -279,9 +261,6 @@ export function VariantC() {
         <Status s={s}>{list}</Status>
       )}
       <p className="ui-caption mt-8 max-w-[80ch] leading-[1.6] font-normal">{NOTE}</p>
-      <div className="mt-8 lg:hidden">
-        <ModelTile />
-      </div>
       <section aria-labelledby="c-ask" className="mt-(--c-section-gap)">
         <SectionHead id="c-ask" title="Ask the scout" />
         <Chat className="mt-6 [&_h2]:sr-only" />
