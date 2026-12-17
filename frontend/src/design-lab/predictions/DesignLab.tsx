@@ -10,9 +10,11 @@ import { ScoutPage } from "../../pages/ScoutPage";
 import "./lab.css";
 import { Switcher } from "./Switcher";
 import { readVariant, type VariantId } from "./variants";
+import { VariantA } from "./VariantA";
 
 const PAGES: Record<VariantId, () => React.JSX.Element> = {
   original: ScoutPage,
+  a: VariantA,
 };
 
 export default function DesignLab() {

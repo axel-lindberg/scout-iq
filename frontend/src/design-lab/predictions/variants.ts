@@ -1,5 +1,6 @@
 export const VARIANTS = [
   { id: "original", short: "Orig", idea: "The current page, untouched." },
+  { id: "a", short: "A", idea: "Minimal dark: whitespace, one accent, big numerals." },
 ] as const;
 
 export type VariantId = (typeof VARIANTS)[number]["id"];
