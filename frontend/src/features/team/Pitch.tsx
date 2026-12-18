@@ -8,11 +8,11 @@ import { LEVEL_FILL } from "../../lib/difficulty";
 import { GRADE_NAME } from "../../lib/grade";
 import { type Slot, type SlotRef, sameRef } from "../../lib/plan";
 import { POSITION_ORDER } from "../../lib/squad";
-import type { Plan } from "./usePlan";
+import type { DraftView } from "./useDraftEditor";
 
 const CHIP_W = "w-[64px] shrink-0 sm:w-[100px]";
 
-function Empty({ s, slot, r }: { s: Plan; slot: Slot; r: SlotRef }) {
+function Empty({ s, slot, r }: { s: DraftView; slot: Slot; r: SlotRef }) {
   const active = sameRef(s.pickerSlot, r);
   return (
     <li aria-label={`Empty ${slot.position} slot`} className={CHIP_W}>
@@ -34,7 +34,7 @@ function Empty({ s, slot, r }: { s: Plan; slot: Slot; r: SlotRef }) {
   );
 }
 
-function Chip({ s, r, id, role, benchNo }: { s: Plan; r: SlotRef; id: number; role: "C" | "V" | null; benchNo?: number }) {
+function Chip({ s, r, id, role, benchNo }: { s: DraftView; r: SlotRef; id: number; role: "C" | "V" | null; benchNo?: number }) {
   const p = s.playerOf(id);
   const name = p?.name ?? `#${id}`;
   const isSel = sameRef(s.selected, r);
@@ -128,7 +128,7 @@ function Chip({ s, r, id, role, benchNo }: { s: Plan; r: SlotRef; id: number; ro
   );
 }
 
-export function Pitch({ s }: { s: Plan }) {
+export function Pitch({ s }: { s: DraftView }) {
   const { draft } = s;
   const slot = (x: Slot, r: SlotRef, role: "C" | "V" | null, benchNo?: number) =>
     x.id === null ? (

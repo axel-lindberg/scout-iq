@@ -1,28 +1,57 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { shirtSourceWidth, shirtUrl } from "../lib/shirts";
+import { render, screen } from "@testing-library/react";
+import { KITS, kitFor } from "../lib/kits";
 import { Shirt } from "./Shirt";
 
-const BASE = "https://fantasy.premierleague.com/dist/img/shirts/standard";
-
 describe("shirts", () => {
-  it("builds FPL's URL from the team code, with the goalkeeper kit and a 2x source size", () => {
-    expect(shirtUrl(3, false, 40)).toBe(`${BASE}/shirt_3-110.webp`);
-    expect(shirtUrl(3, true, 40)).toBe(`${BASE}/shirt_3_1-110.webp`);
-    expect([20, 33, 34, 56, 200].map(shirtSourceWidth)).toEqual([66, 66, 110, 220, 220]);
+  it("picks the club's kit by team code, the goalkeeper kit for keepers, none for unknown clubs", () => {
+    expect(kitFor(3, false)).toBe(KITS[3]?.home);
+    expect(kitFor(3, true)).toBe(KITS[3]?.gk);
+    expect(kitFor(999, false)).toBeNull();
+    expect(kitFor(null, false)).toBeNull();
   });
 
-  it("shows the image, and the plain shirt when it fails or there is no code", () => {
+  it("draws the kit as an inline SVG, with long sleeves for goalkeepers", () => {
     const { container, rerender } = render(<Shirt teamCode={3} size={40} />);
-    const img = container.querySelector("img");
-    expect(img).toHaveAttribute("src", `${BASE}/shirt_3-110.webp`);
-    expect(img).toHaveAttribute("alt", ""); // decorative: the name is next to it
-    if (img) fireEvent.error(img);
-    expect(container.querySelector("img")).toBeNull();
-    expect(screen.getByTestId("shirt-fallback")).toBeInTheDocument();
+    const svg = screen.getByTestId("shirt");
+    expect(svg).toHaveAttribute("data-kit", "3");
+    expect(svg).toHaveAttribute("aria-hidden", "true"); // decorative: the name is next to it
+    expect(svg).toHaveAttribute("width", "40");
+    expect(svg).toHaveAttribute("height", "53");
+    expect(container.querySelector("img")).toBeNull(); // no hotlinked images
+    rerender(<Shirt teamCode={3} isGoalkeeper size={40} />);
+    expect(screen.getByTestId("shirt")).toHaveAttribute("data-kit", "3_gk");
+  });
 
-    rerender(<Shirt teamCode={7} size={40} />); // another team: tries its image again
-    expect(container.querySelector("img")).toHaveAttribute("src", `${BASE}/shirt_7-110.webp`);
-    rerender(<Shirt teamCode={null} size={40} />);
+  it("shows the plain shirt without a code or for a club we haven't drawn", () => {
+    const { rerender } = render(<Shirt teamCode={null} size={40} />);
     expect(screen.getByTestId("shirt-fallback")).toBeInTheDocument();
+    rerender(<Shirt teamCode={999} size={40} />);
+    expect(screen.getByTestId("shirt-fallback")).toBeInTheDocument();
+  });
+
+  it("renders every club's kits with ids unique to each shirt", () => {
+    const codes = Object.keys(KITS).map(Number);
+    const { container } = render(
+      <>
+        {codes.flatMap((c) => [
+          <Shirt key={`${c}`} teamCode={c} />,
+          <Shirt key={`${c}gk`} teamCode={c} isGoalkeeper />,
+        ])}
+      </>,
+    );
+    expect(screen.getAllByTestId("shirt")).toHaveLength(codes.length * 2);
+    const ids = [...container.querySelectorAll("[id]")].map((el) => el.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    // Every url(#id) reference points at an element in the same shirt.
+    for (const svg of container.querySelectorAll("svg")) {
+      const own = new Set([...svg.querySelectorAll("[id]")].map((el) => el.id));
+      for (const m of svg.innerHTML.matchAll(/url\(#([^)]+)\)/g)) expect(own).toContain(m[1]);
+    }
+  });
+
+  it("uses only #rrggbb colours in the kit table", () => {
+    const colours = JSON.stringify(KITS).match(/"#[^"]*"/g) ?? [];
+    expect(colours.length).toBeGreaterThan(100);
+    for (const c of colours) expect(c).toMatch(/^"#[0-9a-f]{6}"$/);
   });
 });

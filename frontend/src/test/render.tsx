@@ -14,7 +14,7 @@ export function renderApp(path = "/") {
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
-  return { ...utils, user, router };
+  return { ...utils, user, router, queryClient: client };
 }
 
 /** Open the floating chat (the round button in the corner). */

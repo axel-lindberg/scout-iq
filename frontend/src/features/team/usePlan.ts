@@ -10,28 +10,20 @@ import { useTeamAnalysis } from "../../api/queries";
 import { gradeCuts, gradeOf } from "../../lib/grade";
 import {
   applyTransfer,
-  cannotSwap,
   carryForward,
   type Draft,
   draftFromLineup,
   emptySlots,
-  fillAt,
   lineupOf,
   type Lineup,
   lineupPoints,
   planStates,
-  removeAt,
-  sameRef,
   scorePercent,
-  setCaptain,
-  setVice,
-  type SlotRef,
-  slotAt,
   squadIds,
-  swap,
 } from "../../lib/plan";
 import { squadErrors } from "../../lib/squad";
 import { saveTeam, teamRequest, type SavedTeam } from "../../lib/teamStore";
+import { useDraftEditor } from "./useDraftEditor";
 
 export const fromBackend = (l: LineupOut): Lineup => ({
   starters: l.starters,
@@ -65,9 +57,6 @@ const sameSquad = (a: Draft, b: Draft) => {
 export function usePlan({ team, players, gameweeks, initials, initialAdjust, gwIdx, setGwIdx, onReset }: PlanInputs) {
   const [drafts, setDrafts] = useState<Draft[]>([...initials]);
   const [adjust, setAdjust] = useState<number[]>([...initialAdjust]);
-  const [selected, setSelected] = useState<SlotRef | null>(null);
-  const [picking, setPicking] = useState<SlotRef | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
   const draft = drafts[gwIdx] ?? initials[0];
 
   const byId = useMemo(() => new Map(players.map((p) => [p.id, p])), [players]);
@@ -161,31 +150,13 @@ export function usePlan({ team, players, gameweeks, initials, initialAdjust, gwI
   const edit = (next: Draft) => {
     const ds = carryForward(drafts, gwIdx, next, positionOf);
     setDrafts(ds);
-    setMessage(null);
     // Every edit: a transfer undone puts the squad back, and its lineup must then be kept too.
     persistLineups(ds);
   };
+  const editor = useDraftEditor(draft, edit, playerOf);
   const goTo = (k: number) => {
     setGwIdx(Math.min(gameweeks.length - 1, Math.max(0, k)));
-    setSelected(null);
-    setPicking(null);
-    setMessage(null);
-  };
-  const select = (r: SlotRef) => {
-    setPicking(null);
-    if (selected === null || sameRef(selected, r)) {
-      setSelected(sameRef(selected, r) ? null : r);
-      setMessage(null);
-      return;
-    }
-    const why = cannotSwap(draft, selected, r);
-    if (why === null) {
-      edit(swap(draft, selected, r));
-      setSelected(null);
-    } else if (selected.part === "xi" && r.part === "xi") {
-      setSelected(r);
-      setMessage(null);
-    } else setMessage(why);
+    editor.clear();
   };
   const tryTransfer = (t: Transfer) => {
     edit(
@@ -195,39 +166,12 @@ export function usePlan({ team, players, gameweeks, initials, initialAdjust, gwI
         t.in,
       ),
     );
-    setSelected(null);
-    setPicking(null);
-  };
-  const remove = (r: SlotRef) => {
-    edit(removeAt(draft, r));
-    setSelected(null);
-    setPicking(r);
-  };
-  const add = (r: SlotRef) => {
-    setSelected(null);
-    setPicking(sameRef(picking, r) ? null : r);
-  };
-  const pick = (slot: SlotRef, id: number) => {
-    edit(fillAt(draft, slot, id));
-    setPicking(null);
-  };
-  /** The armband for starter `index` (C or V); a captain made vice swaps with the vice, and so on. */
-  const makeCaptain = (index: number) => {
-    edit(setCaptain(draft, index));
-    setSelected(null);
-  };
-  const makeVice = (index: number) => {
-    edit(setVice(draft, index));
-    setSelected(null);
-  };
-  const cancel = () => {
-    setSelected(null);
-    setMessage(null);
+    editor.clear();
   };
   const optimise = () => {
     if (!best) return;
     edit(draftFromLineup(fromBackend(best), positionOf));
-    setSelected(null);
+    editor.clear();
   };
   const canSave = dirty && saveProblem === null && !lineups.some((l) => l === null);
   const save = () => {
@@ -249,9 +193,7 @@ export function usePlan({ team, players, gameweeks, initials, initialAdjust, gwI
   };
   const canReset = dirty || Boolean(team.plan);
   const reset = () => {
-    setSelected(null);
-    setPicking(null);
-    setMessage(null);
+    editor.clear();
     if (team.plan) {
       saveTeam({ ...team, plan: null });
       onReset();
@@ -264,11 +206,9 @@ export function usePlan({ team, players, gameweeks, initials, initialAdjust, gwI
     const next = [...adjust];
     next[gwIdx] = Math.round(((adjust[gwIdx] ?? 0) + b - ts.bank) * 10) / 10;
     setAdjust(next);
-    setMessage(null);
+    editor.setMessage(null);
   };
 
-  const selSlot = selected ? slotAt(draft, selected) : undefined;
-  const selName = selSlot && selSlot.id !== null ? (byId.get(selSlot.id)?.name ?? "") : "";
   const gw = gameweeks[gwIdx] ?? 0;
   const net = points - ts.hits;
   const allHits = states.reduce((a, st) => a + st.hits, 0);
@@ -276,9 +216,9 @@ export function usePlan({ team, players, gameweeks, initials, initialAdjust, gwI
   const horizonMine = gwPoints.reduce((a, b) => a + b, 0);
   const perfect = data?.perfect_teams ?? [];
   const scores = gameweeks.map((_, k) => scorePercent(gwPoints[k] ?? 0, perfect[k]?.expected_points));
-  const pickerSlot = picking && slotAt(draft, picking)?.id === null ? picking : null;
 
   return {
+    ...editor,
     team,
     players,
     gameweeks,
@@ -301,11 +241,6 @@ export function usePlan({ team, players, gameweeks, initials, initialAdjust, gwI
     changedGws,
     lineup,
     saveProblem,
-    selected,
-    selSlot,
-    selName,
-    message,
-    pickerSlot,
     allHits,
     gwPoints,
     horizonMine,
@@ -314,19 +249,8 @@ export function usePlan({ team, players, gameweeks, initials, initialAdjust, gwI
     playerOf,
     teamOf,
     gradeAt,
-    swapHint: (r: SlotRef) => (selected ? cannotSwap(draft, selected, r) === null : null),
     goTo,
-    select,
     tryTransfer,
-    remove,
-    add,
-    pick,
-    closePicker: () => {
-      setPicking(null);
-    },
-    makeCaptain,
-    makeVice,
-    cancel,
     optimise,
     canSave,
     save,
