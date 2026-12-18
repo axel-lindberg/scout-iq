@@ -36,9 +36,8 @@ describe("my team page", () => {
     expect(within(within(pitch).getByRole("list", { name: "DEF" })).getAllByRole("listitem")).toHaveLength(4);
     // Shirts by team code, the goalkeeper kit for keepers, a plain shirt when the code is unknown.
     const shirt = (name: string) => within(pitch).getByRole("listitem", { name: new RegExp(`^${name}`) });
-    const kits = "https://fantasy.premierleague.com/dist/img/shirts/standard";
-    expect(shirt("Haaland").querySelector("img")).toHaveAttribute("src", `${kits}/shirt_43-220.webp`);
-    expect(shirt("Raya").querySelector("img")).toHaveAttribute("src", `${kits}/shirt_3_1-220.webp`);
+    expect(within(shirt("Haaland")).getByTestId("shirt")).toHaveAttribute("data-kit", "43");
+    expect(within(shirt("Raya")).getByTestId("shirt")).toHaveAttribute("data-kit", "3_gk");
     expect(within(shirt("Thomas")).getByTestId("shirt-fallback")).toBeInTheDocument();
 
     // Per-gameweek table, with the blank gameweek shown.
