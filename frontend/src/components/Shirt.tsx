@@ -1,5 +1,5 @@
 import { useId, type ReactNode } from "react";
-import { SHIRT_ASPECT, kitFor, type Collar, type Kit, type Pattern } from "../lib/kits";
+import { SHIRT_ASPECT, kitFor, type Collar, type Kit, type Pattern, type ShoulderLine } from "../lib/kits";
 
 interface Props {
   /** FPL team code (not the team id); null/undefined, or a club without a kit, shows the plain shirt. */
@@ -10,16 +10,45 @@ interface Props {
   className?: string;
 }
 
-// Geometry in a 110 x 145 box, measured from FPL's kit renders and made symmetric: one smooth curve
-// from the neck over the shoulder, sleeves that hang down in front of the body, a hem with rounded
-// corners. Left-hand paths are written out; `pair` adds the mirrored right-hand copy.
+// Geometry in a 110 x 145 box (centre line x = 55), measured from FPL's kit renders and made
+// symmetric: one smooth curve from the neck over the shoulder, sleeves over the body's sides, a hem
+// with rounded corners. Left-hand shapes are written out; `pair` adds the mirrored right-hand copy.
+
+type Pt = [number, number];
+const r2 = (n: number) => Math.round(n * 100) / 100;
 
 /** The right-hand copy of a left-hand path (absolute commands only: every number pair is x y). */
 function mirror(d: string): string {
   let i = 0;
-  return d.replace(/-?\d+(\.\d+)?/g, (n) => (i++ % 2 === 0 ? String(Math.round((110 - Number(n)) * 100) / 100) : n));
+  return d.replace(/-?\d+(\.\d+)?/g, (n) => (i++ % 2 === 0 ? String(r2(110 - Number(n))) : n));
 }
 const pair = (left: string): [string, string] => [left, mirror(left)];
+const polyline = (pts: Pt[]) => `M${pts.map(([x, y]) => `${r2(x)} ${r2(y)}`).join(" L")}`;
+
+/** Points along a cubic Bézier (without its start point). */
+function cubic(p0: Pt, p1: Pt, p2: Pt, p3: Pt, n = 12): Pt[] {
+  return Array.from({ length: n }, (_, i) => {
+    const t = (i + 1) / n;
+    const u = 1 - t;
+    const a = u * u * u;
+    const b = 3 * u * u * t;
+    const c = 3 * u * t * t;
+    const d = t * t * t;
+    return [a * p0[0] + b * p1[0] + c * p2[0] + d * p3[0], a * p0[1] + b * p1[1] + c * p2[1] + d * p3[1]];
+  });
+}
+
+/** A polyline moved sideways by `d`: positive is to the right of its direction of travel. */
+function offsetLine(pts: Pt[], d: number): Pt[] {
+  return pts.map((p, i) => {
+    const a = pts[Math.max(0, i - 1)] ?? p;
+    const b = pts[Math.min(pts.length - 1, i + 1)] ?? p;
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const tx = (b[0] - a[0]) / len;
+    const ty = (b[1] - a[1]) / len;
+    return [p[0] - ty * d, p[1] + tx * d];
+  });
+}
 
 // The shoulder curve is split where the sleeve's seam starts (23.8, 14.4); the seam runs down to the
 // armpit (24, 50), under the sleeve.
@@ -41,16 +70,48 @@ const SLEEVES = {
     `M23.8 14.4 ${SHOULDER_OUT} C11 50 10 85 5 125.5 L17 127.5 C18.5 115 21 106 23.5 100 L24 50 ${SEAM_UP} Z`,
   ),
 } as const;
-/** Cuff band and its trim line, drawn along the sleeve's end and clipped to the sleeve. */
-const CUFF = {
-  short: { band: pair("M-3.9 51 L25.8 62.3"), trim: pair("M-3.1 48.9 L26.6 60.1"), width: 4 },
-  long: { band: pair("M-0.5 122 L23.3 126"), trim: pair("M0 119.3 L23.8 123.3"), width: 5 },
-} as const;
-/** A band just inside the shoulder line, from the collar down the outside of the sleeve. */
-const SHOULDER = {
-  short: pair("M42.5 8.6 C36 10.6 30.5 13 25.5 16.5 C18.5 19.5 12.8 23 10 29.5 L5 50"),
-  long: pair("M42.5 8.6 C36 10.6 30.5 13 25.5 16.5 C20.5 20 16.5 25 14.7 32 C13.6 45 13.2 58 12.9 70"),
-} as const;
+
+/** The cuff's edge on the left sleeve, outer corner first. */
+const CUFF_EDGE: Record<"short" | "long", [Pt, Pt]> = {
+  short: [
+    [1, 55],
+    [19.5, 62],
+  ],
+  long: [
+    [5, 125.5],
+    [17, 127.5],
+  ],
+};
+const CUFF_WIDTH = { short: 4, long: 5 } as const;
+/** A line parallel to the cuff's edge, `d` up the sleeve from it, long enough to cross the sleeve. */
+function cuffLine(kind: "short" | "long", d: number): [string, string] {
+  const [[x0, y0], [x1, y1]] = CUFF_EDGE[kind];
+  const len = Math.hypot(x1 - x0, y1 - y0);
+  const tx = (x1 - x0) / len;
+  const ty = (y1 - y0) / len;
+  const nx = ty * d;
+  const ny = -tx * d; // into the sleeve
+  const e = 6;
+  return pair(`M${r2(x0 + nx - tx * e)} ${r2(y0 + ny - ty * e)} L${r2(x1 + nx + tx * e)} ${r2(y1 + ny + ty * e)}`);
+}
+
+/** The middle of the shoulder band: just inside the shoulder line, from the collar down the sleeve. */
+const SHOULDER_PTS: Record<"short" | "long", Pt[]> = (() => {
+  const start: Pt = [42.5, 8.6];
+  const top = [...cubic(start, [36, 10.6], [30.5, 13], [25.5, 16.5])];
+  return {
+    short: [start, ...top, ...cubic([25.5, 16.5], [18.5, 19.5], [12.8, 23], [10, 29.5]), [5, 50]],
+    long: [
+      start,
+      ...top,
+      ...cubic([25.5, 16.5], [20.5, 20], [16.5, 25], [14.7, 32]),
+      ...cubic([14.7, 32], [13.6, 45], [13.2, 58], [12.9, 70]),
+    ],
+  };
+})();
+/** A shoulder line `offset` towards the body (the left path runs outward, so "in" is its left). */
+const shoulderLine = (kind: "short" | "long", offset: number) => pair(polyline(offsetLine(SHOULDER_PTS[kind], -offset)));
+
 const COLLAR_SHADOW = {
   crew: "M40.5 9 C45 19 65 19 69.5 9",
   v: "M40.5 9.5 L55 24.5 L69.5 9.5",
@@ -60,7 +121,12 @@ const SIDE_PANELS = {
   both: pair("M22 48 L32 54 L31 145 L20 145 Z"),
   right: ["M87 64 C80.5 92 77.5 118 80.5 145 L90 145 Z"],
 } as const;
-const PIPING = pair("M31.5 9.6 C30 40 31 80 28.5 141").join(" ");
+/** Raglan sleeves: the sleeve colour from the collar down to the armpit. */
+const RAGLAN = pair(`M40 6 ${SHOULDER_IN} ${SEAM_DOWN} L27 50 C29 34 34 18 43.5 9.2 Z`).join(" ");
+/** Along the sleeve seam, from the shoulder to below the armpit. */
+const SEAM_BAND = pair("M24.2 13.8 C25.6 25 26 40 25.2 60").join(" ");
+/** Piping: the sleeve seam, then down the side of the body. */
+const PIPING = pair("M24.2 13.8 C25.6 25 26 40 25.6 52 L25 140").join(" ");
 
 /** A small seeded random generator, so scattered prints look the same on every render. */
 function rng(seed: string) {
@@ -76,64 +142,97 @@ function rng(seed: string) {
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
 
+/** Rectangles for bars at [from, to] distances from the centre line, on both sides. */
+function mirroredBars(bars: [number, number][], color: string): ReactNode {
+  return bars.flatMap(([from, to], i) =>
+    from === 0
+      ? [<rect key={i} x={r2(55 - to)} width={r2(2 * to)} height="145" fill={color} />]
+      : [
+          <rect key={`${i}l`} x={r2(55 - to)} width={r2(to - from)} height="145" fill={color} />,
+          <rect key={`${i}r`} x={r2(55 + from)} width={r2(to - from)} height="145" fill={color} />,
+        ],
+  );
+}
+
+/** A random triangle around (cx, cy). */
+function triangle(rand: () => number, cx: number, cy: number, r: number) {
+  const a0 = rand() * Math.PI * 2;
+  return [0, 1, 2]
+    .map((k) => {
+      const a = a0 + k * 2.1 + rand() * 0.6;
+      return `${r1(cx + Math.cos(a) * r)},${r1(cy + Math.sin(a) * r)}`;
+    })
+    .join(" ");
+}
+
 /** The shapes of one pattern, in the full 110 x 145 box (the caller clips them). */
 function patternShapes(p: Pattern, uid: string, seed: string): ReactNode {
   switch (p.type) {
     case "stripes": {
+      // The centred colour's stripes at their distances from the centre line, the other as background.
       const [main, other] = p.colors;
-      const cw = p.centerWidth ?? p.width;
-      const xs: { x: number; w: number }[] = [{ x: 55 - cw / 2, w: cw }];
-      for (let x = 55 + cw / 2 + p.width; x < 112; x += 2 * p.width) {
-        xs.push({ x, w: p.width }, { x: 110 - x - p.width, w: p.width });
-      }
+      const [wMain, wOther] = p.widths;
+      const bars: [number, number][] = [[0, wMain / 2]];
+      for (let d = wMain / 2 + wOther; d < 60; d += wMain + wOther) bars.push([d, d + wMain]);
       return (
         <>
           <rect width="110" height="145" fill={other} />
-          {xs.map(({ x, w }) => (
-            <rect key={x} x={r1(x)} width={r1(w)} height="145" fill={main} />
-          ))}
+          {mirroredBars(bars, main)}
         </>
       );
     }
+    case "bars":
+      return mirroredBars(p.bars, p.color);
     case "pinstripes": {
       const d: string[] = [];
-      for (let k = -10; k <= 10; k++) d.push(`M${r1(55 + k * p.gap)} 0 V145`);
+      const off = p.offset ?? 0;
+      for (let x = off; x < 60; x += p.gap) {
+        d.push(`M${r2(55 + x)} 0 V145`);
+        if (x > 0) d.push(`M${r2(55 - x)} 0 V145`);
+      }
       return <path d={d.join(" ")} stroke={p.color} strokeWidth={p.width ?? 0.8} />;
     }
     case "lines": {
       const lines: ReactNode[] = [];
-      for (let y = p.from ?? 20, i = 0; y < 145; y += p.gap, i++) {
-        lines.push(<path key={y} d={`M0 ${y} H110`} stroke={p.colors[i % p.colors.length]} strokeWidth="1.1" />);
+      for (let y = p.from, i = 0; y < 145; y += p.gap, i++) {
+        lines.push(
+          <path key={y} d={`M0 ${y} H110`} stroke={p.colors[i % p.colors.length]} strokeWidth={p.width ?? 1.1} />,
+        );
       }
       return <>{lines}</>;
     }
     case "sash": {
-      // Lines from the upper right to the lower left, offset along their normal.
-      const n = p.colors.length;
+      const at = (x: number, y: number) => r2(x + (y - p.y) * p.slope);
       return (
         <>
-          {p.colors.map((c, i) => {
-            const d = (i - (n - 1) / 2) * 2.7;
-            const ox = 0.876 * d;
-            const oy = 0.483 * d;
-            return (
-              <path key={i} d={`M${r1(111 + ox)} ${r1(-29 + oy)} L${r1(-1 + ox)} ${r1(174 + oy)}`} stroke={c} strokeWidth="1.7" />
-            );
-          })}
+          {p.lines.map(([x0, x1, c], i) => (
+            <polygon key={i} points={`${at(x0, -5)},-5 ${at(x1, -5)},-5 ${at(x1, 150)},150 ${at(x0, 150)},150`} fill={c} />
+          ))}
         </>
       );
     }
-    case "zigzag":
+    case "zigzag": {
+      const a = p.size ?? 4.5; // period
+      const amp = a * 0.35;
+      const rowH = a * 1.6;
+      const h = rowH * p.colors.length;
       return (
         <>
           <defs>
-            <pattern id={`${uid}-zz`} width="9" height="6" patternUnits="userSpaceOnUse">
-              <path d="M0 4.5 L2.25 1.5 L4.5 4.5 L6.75 1.5 L9 4.5" fill="none" stroke={p.color} strokeWidth="1.1" />
+            <pattern id={`${uid}-zz`} width={r2(a * 2)} height={r2(h)} patternUnits="userSpaceOnUse">
+              {p.colors.map((c, i) => {
+                const y = rowH * i + rowH / 2;
+                const pts = [0, 0.5, 1, 1.5, 2].map((k, j) => `${r2(k * a)} ${r2(y + (j % 2 ? -amp : amp))}`);
+                return (
+                  <path key={i} d={`M${pts.join(" L")}`} fill="none" stroke={c} strokeWidth={r2(a * 0.3)} />
+                );
+              })}
             </pattern>
           </defs>
           <rect width="110" height="145" fill={`url(#${uid}-zz)`} opacity={p.opacity ?? 0.6} />
         </>
       );
+    }
     case "hex":
       return (
         <>
@@ -143,14 +242,9 @@ function patternShapes(p: Pattern, uid: string, seed: string): ReactNode {
               width="8.66"
               height="15"
               patternUnits="userSpaceOnUse"
-              patternTransform="scale(1.5)"
+              patternTransform={`scale(${p.size ?? 1.5})`}
             >
-              <path
-                d="M4.33 0 L8.66 2.5 V7.5 L4.33 10 L0 7.5 V2.5 Z M4.33 10 V15"
-                fill="none"
-                stroke={p.color}
-                strokeWidth="1.1"
-              />
+              <path d="M4.33 0 L8.66 2.5 V7.5 L4.33 10 L0 7.5 V2.5 Z M4.33 10 V15" fill="none" stroke={p.color} strokeWidth="1.1" />
             </pattern>
           </defs>
           <rect width="110" height="145" fill={`url(#${uid}-hex)`} />
@@ -158,38 +252,31 @@ function patternShapes(p: Pattern, uid: string, seed: string): ReactNode {
       );
     case "shards": {
       const rand = rng(seed);
+      const size = p.size ?? 9;
       return (
-        <>
+        <g opacity={p.opacity ?? 1}>
           {Array.from({ length: p.count ?? 24 }, (_, i) => {
             const cx = rand() * 116 - 3;
             const cy = rand() * 150 - 3;
-            const r = 5 + rand() * 9;
-            const a0 = rand() * Math.PI * 2;
-            const pts = [0, 1, 2]
-              .map((k) => {
-                const a = a0 + k * 2.1 + rand() * 0.6;
-                return `${r1(cx + Math.cos(a) * r)},${r1(cy + Math.sin(a) * r)}`;
-              })
-              .join(" ");
+            const pts = triangle(rand, cx, cy, size * (0.55 + rand() * 0.9));
             return <polygon key={i} points={pts} fill={p.colors[Math.floor(rand() * p.colors.length)]} />;
           })}
-        </>
+        </g>
       );
     }
     case "speckle": {
       const rand = rng(seed);
       const len = p.length ?? 6;
+      const base = ((p.angle ?? -60) * Math.PI) / 180;
       const d: string[] = [];
       for (let i = 0; i < (p.count ?? 36); i++) {
         const x = rand() * 110;
         const y = 8 + rand() * 137;
         const l = len * (0.4 + rand() * 0.6);
-        const a = -1.05 + (rand() - 0.5) * 0.9;
+        const a = base + (rand() - 0.5) * ((p.spread ?? 50) * Math.PI) / 180;
         d.push(`M${r1(x)} ${r1(y)} l${r1(Math.cos(a) * l)} ${r1(Math.sin(a) * l)}`);
       }
-      return (
-        <path d={d.join(" ")} stroke={p.color} strokeWidth="0.9" strokeLinecap="round" opacity={p.opacity ?? 0.6} />
-      );
+      return <path d={d.join(" ")} stroke={p.color} strokeWidth="0.9" strokeLinecap="round" opacity={p.opacity ?? 0.6} />;
     }
     case "mottle": {
       const rand = rng(seed);
@@ -197,7 +284,7 @@ function patternShapes(p: Pattern, uid: string, seed: string): ReactNode {
         <>
           <defs>
             <radialGradient id={`${uid}-mt`}>
-              <stop offset="0" stopColor={p.color} stopOpacity="0.38" />
+              <stop offset="0" stopColor={p.color} stopOpacity={p.opacity ?? 0.38} />
               <stop offset="1" stopColor={p.color} stopOpacity="0" />
             </radialGradient>
           </defs>
@@ -214,14 +301,70 @@ function patternShapes(p: Pattern, uid: string, seed: string): ReactNode {
         </>
       );
     }
+    case "lower": {
+      // Denser towards the hem, thinning out at `from`.
+      const rand = rng(seed);
+      const span = 145 - p.from;
+      const yAt = () => p.from + span * Math.sqrt(rand()) - 2;
+      const pick = () => p.colors[Math.floor(rand() * p.colors.length)];
+      if (p.style === "shards") {
+        return (
+          <g opacity={p.opacity ?? 0.85}>
+            {Array.from({ length: 80 }, (_, i) => (
+              <polygon key={i} points={triangle(rand, rand() * 112 - 1, yAt(), 3 + rand() * 6)} fill={pick()} />
+            ))}
+          </g>
+        );
+      }
+      const dirs: Pt[] = [
+        [1, 0],
+        [0, 1],
+        [0.7, 0.7],
+        [-0.7, 0.7],
+        [-1, 0],
+        [0, -1],
+      ];
+      return (
+        <g opacity={p.opacity ?? 0.9} fill="none" strokeWidth="1" strokeLinejoin="round">
+          {Array.from({ length: 230 }, (_, i) => {
+            let x = rand() * 112 - 1;
+            let y = yAt();
+            const pts: Pt[] = [[x, y]];
+            for (let k = 0; k < 2 + Math.floor(rand() * 4); k++) {
+              const [dx, dy] = dirs[Math.floor(rand() * dirs.length)] ?? [1, 0];
+              const l = 3 + rand() * 6;
+              x += dx * l;
+              y += dy * l;
+              pts.push([x, Math.max(y, p.from - 2)]);
+            }
+            return <path key={i} d={polyline(pts)} stroke={pick()} />;
+          })}
+        </g>
+      );
+    }
   }
 }
 
 const OUTLINE = "rgb(0 0 0 / 0.35)";
 
-/** Whether a pattern also covers the sleeves (stripes only when asked; prints always; lines never). */
-const onSleeves = (p: Pattern) =>
-  p.type === "stripes" || p.type === "pinstripes" ? !!p.sleeves : p.type !== "lines";
+/** Whether a pattern also covers the sleeves: stripes, bars and pinstripes when asked, prints unless told not to. */
+function onSleeves(p: Pattern): boolean {
+  switch (p.type) {
+    case "stripes":
+    case "bars":
+    case "pinstripes":
+      return !!p.sleeves;
+    case "lines":
+      return false;
+    case "zigzag":
+    case "shards":
+    case "speckle":
+    case "lower":
+      return p.sleeves ?? true;
+    default:
+      return true;
+  }
+}
 
 /** A darker shade of a #rrggbb colour (the inside of the neck). */
 function darken(hex: string, f = 0.7) {
@@ -264,18 +407,28 @@ function KitShapes({ kit, long, uid, seed }: { kit: Kit; long: boolean; uid: str
   const sleeves = SLEEVES[kind];
   const patterns = kit.patterns ?? [];
   const sleevePatterns = patterns.filter(onSleeves);
-  const cuff = CUFF[kind];
   const bodyFill = kit.fade ? `url(#${uid}-fade)` : kit.body;
   const sleeveFill = kit.sleeves ?? bodyFill;
-  const shoulderBand = kit.shoulder && (
+  const shoulderLines: ShoulderLine[] = kit.shoulder ? ([] as ShoulderLine[]).concat(kit.shoulder) : [];
+  const shoulder = shoulderLines.map((l, i) => (
     <path
-      d={SHOULDER[kind].join(" ")}
+      key={i}
+      d={shoulderLine(kind, l.offset ?? 0).join(" ")}
       fill="none"
-      stroke={kit.shoulder.color}
-      strokeWidth={kit.shoulder.width ?? 3}
+      stroke={l.color}
+      strokeWidth={l.width ?? 3}
       strokeLinejoin="round"
     />
+  ));
+  // Along the seam: drawn on the body and again on the sleeve, which covers the seam.
+  const seamLines = (
+    <>
+      {kit.seam && <path d={SEAM_BAND} fill="none" stroke={kit.seam.color} strokeWidth={kit.seam.width} />}
+      {kit.piping && <path d={PIPING} fill="none" stroke={kit.piping} strokeWidth="1" />}
+    </>
   );
+  const trims = kit.cuffTrim ? ([] as string[]).concat(kit.cuffTrim) : [];
+  const cuffW = CUFF_WIDTH[kind];
   return (
     <>
       <defs>
@@ -315,7 +468,7 @@ function KitShapes({ kit, long, uid, seed }: { kit: Kit; long: boolean; uid: str
         </linearGradient>
       </defs>
 
-      {/* The body first: fill, prints, panels, the shoulder band's start, light, outline. */}
+      {/* The body first: fill, prints, panels, raglan, trims, light, outline. */}
       <g clipPath={`url(#${uid}-b)`}>
         <rect width="110" height="145" fill={bodyFill} />
         {patterns.map((p, i) => (
@@ -323,8 +476,9 @@ function KitShapes({ kit, long, uid, seed }: { kit: Kit; long: boolean; uid: str
         ))}
         {kit.sidePanels &&
           SIDE_PANELS[kit.sidePanels.side ?? "both"].map((d) => <path key={d} d={d} fill={kit.sidePanels?.color} />)}
-        {kit.piping && <path d={PIPING} fill="none" stroke={kit.piping} strokeWidth="1" />}
-        {shoulderBand}
+        {kit.raglan && <path d={RAGLAN} fill={kit.raglan} />}
+        {seamLines}
+        {shoulder}
         <rect width="110" height="145" fill={`url(#${uid}-shade)`} />
         <rect width="110" height="145" fill={`url(#${uid}-glow)`} />
         <rect width="110" height="145" fill={`url(#${uid}-hem)`} />
@@ -335,12 +489,16 @@ function KitShapes({ kit, long, uid, seed }: { kit: Kit; long: boolean; uid: str
       {/* The sleeves over it, each with its own light. */}
       <g clipPath={`url(#${uid}-s)`}>
         <rect width="110" height="145" fill={sleeveFill} />
+        {kit.forearms && long && <rect y="88" width="110" height="57" fill={kit.forearms} />}
         {sleevePatterns.map((p, i) => (
           <g key={i}>{patternShapes(p, `${uid}-s${i}`, `${seed}-${i}`)}</g>
         ))}
-        {kit.cuff && <path d={cuff.band.join(" ")} stroke={kit.cuff} strokeWidth={cuff.width} />}
-        {kit.cuffTrim && <path d={cuff.trim.join(" ")} stroke={kit.cuffTrim} strokeWidth="1" />}
-        {shoulderBand}
+        {kit.cuff && <path d={cuffLine(kind, cuffW / 2).join(" ")} stroke={kit.cuff} strokeWidth={cuffW} />}
+        {trims.map((c, i) => (
+          <path key={i} d={cuffLine(kind, cuffW + 0.5 + i * 1.5).join(" ")} stroke={c} strokeWidth="0.9" />
+        ))}
+        {seamLines}
+        {shoulder}
         {sleeves.map((d) => (
           <path key={d} d={d} fill={`url(#${uid}-arm)`} />
         ))}
@@ -371,7 +529,12 @@ export function Shirt({ teamCode, isGoalkeeper = false, size = 40, className = "
       data-testid={kit ? "shirt" : "shirt-fallback"}
       data-kit={kit ? `${teamCode}${isGoalkeeper ? "_gk" : ""}` : undefined}
     >
-      <KitShapes kit={kit ?? PLAIN} long={!!kit && isGoalkeeper} uid={uid} seed={`${teamCode}${isGoalkeeper ? "gk" : ""}`} />
+      <KitShapes
+        kit={kit ?? PLAIN}
+        long={!!kit && isGoalkeeper}
+        uid={uid}
+        seed={`${teamCode}${isGoalkeeper ? "gk" : ""}`}
+      />
     </svg>
   );
 }

@@ -281,5 +281,6 @@ cd frontend && npm run gen:api       # after changing an API response model
   not the points model). Colours are percentiles of the shown fixtures. Predictions' fixture tags
   still use the ratings' fixed cut-offs.
 - 2026-12-18: Shirts drawn as our own SVGs (`lib/kits.ts` + `Shirt`) instead of hotlinked FPL kit
-  images, which are copyrighted. Each echoes the club's 2026-27 home and goalkeeper kit (colours,
-  stripes, collar, trims, a simplified print) without logos or sponsors.
+  images, which are copyrighted. Each follows the club's 2026-27 home and goalkeeper kit: outline,
+  stripe layouts (centre colour, widths) and print positions measured from FPL's renders; collars,
+  trims and prints matched by eye. No logos, sponsors or maker marks (chevrons left out).
