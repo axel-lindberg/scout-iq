@@ -83,20 +83,24 @@ My team: FPL entry endpoints (`fpl_api.fetch_entry_team`) or 15 hand-picked ids 
 - `api/`: `client.ts` (fetch + ApiError), `endpoints.ts` (one function per route), `queries.ts`
   (TanStack Query hooks), `schema.gen.ts` (generated, never edit by hand).
 - `app/`: `routes.tsx` (all pages), `Layout.tsx` (header + outlet).
-- `pages/`: `ScoutPage` (predictions + chat), `MyTeamPage` (team + chat), `FixturesPage`, `NotFoundPage`.
+- `pages/`: `ScoutPage` (predictions + chat), `MyTeamPage` (team + chat), `PathsPage`, `FixturesPage`, `NotFoundPage`.
 - `features/`: `predictions/` (ranked list + player card: `PlayerRow`, `PlayerDetail`, `Filters`,
   `usePredictionsState`, client-side name `search.ts` over `/api/players`), `compare/`, `chat/`
   (`ChatPanel` inside `ChatLauncher`, a round button bottom right on Predictions and My team),
   `fixtures/` (`FixturesPanel` table, `TeamPicker` dropdown, `useFixturesView` = data + URL state), `status/`, `team/` (`MyTeamPanel`: load by ID or `SquadBuilder`;
   `Planner` = `usePlan` (all planner state, no markup) + `Pitch` + `BuyList` + `parts.tsx` (stats,
-  actions, transfer suggestions, weakest, squad table)).
+  actions, transfer suggestions, weakest, squad table); `useDraftEditor` = pitch editing (select/swap,
+  sell, buy, armband) shared with Paths, `DraftView` = what `Pitch`/`BuyList`/`SelectionBar` take),
+  `paths/` (`usePathTree` (state, no markup), `PathGraph` (cards + SVG connectors), `PathsPanel`).
 - `components/` (Card, Tooltip, AvailabilityBadge, `Shirt`, `Badge`; `ui/`: Segmented, Tag/FixtureTags,
   SectionHead, SearchBox, TrendChart, MultiTrendChart), `lib/`: `kits.ts` (our own drawn kits per team
   `code`: colours, stripes, collar, trims; `Shirt` renders them as inline SVG),
   `badges.ts` (the only club-badge URL: PL square PNGs, not the uneven SVGs),
   `teamStore.ts` (loaded squad + saved plan with a squad/lineup per GW in localStorage; the chat sends
   the first GW's planned squad),
-  `squad.ts` (squad rules), `plan.ts` (pure draft logic: slots, swaps, armband, per-GW transfers),
+  `squad.ts` (squad rules), `plan.ts` (pure draft logic: slots, swaps, armband, per-GW transfers,
+  `carryOnto`), `pathTree.ts` (Paths tree: nodes, layout, edits carried to descendants, per-node
+  stats), `pathStore.ts` (the tree in localStorage, per squad),
   `difficulty.ts` (5 colour steps (`--fdr-*` tokens, `LEVEL_FILL`), the 1.00-rating levels used by
   Predictions' fixture tags, Fixtures URL state), `fixtureValues.ts` (Fixtures page values: goal
   difference / xG / clean-sheet chance per fixture, run sums, percentile colour cut-offs),
@@ -185,6 +189,13 @@ cd frontend && npm run gen:api       # after changing an API response model
   + buys from a list of affordable players, click two players to swap, Optimise/Save/Reset).
   Substitutions, bench order and the armband save at once; Save is for transfers and bank edits only
   (unsaved transfers aren't persisted). Chips show the price under the xPts bar.
+- Paths page (`/paths`, header): a tree of plans left to right. Root = the loaded squad (no changes,
+  not editable), one column per predicted GW; each card = one GW's team (points minus hits,
+  transfers vs its parent); the last card of a path shows its total and how far behind the best path
+  over the same GWs it is. Click a card to edit it on the same pitch as My team; a squad change
+  carries into the cards after it. Add GW / Branch / Duplicate / Delete (+ Undo) / Start over;
+  Best XI from `/api/team/analyze`. New cards copy the parent's team (lineup included). Saved
+  automatically in localStorage for that squad; independent of My team's saved plan.
 - Pitch GW arrows (‹ ›) step through the 5 predicted GWs; each GW has its own squad, lineup and
   armband (`plan.lineups[gw]`). A transfer in GW k carries into later GWs (`plan.carryForward`, which
   keeps their own transfers), never earlier ones. `plan.planStates` rolls free transfers (left + 1,
@@ -284,3 +295,7 @@ cd frontend && npm run gen:api       # after changing an API response model
   images, which are copyrighted. Each follows the club's 2026-27 home and goalkeeper kit: outline,
   stripe layouts (centre colour, widths) and print positions measured from FPL's renders; collars,
   trims and prints matched by eye. No logos, sponsors or maker marks (chevrons left out).
+- 2026-12-18: Paths as a tree in the browser (no backend change): each node stores its whole draft,
+  transfers counted against the parent with FPL's roll-over along the path, and a parent's squad
+  change carried into its descendants (`carryOnto`, the same rule as My team's later GWs). Saved
+  at once, not on Save: it's a scratchpad for comparing, not the plan the chat sends.

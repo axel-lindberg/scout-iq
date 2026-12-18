@@ -281,9 +281,30 @@ export function planStates(
 }
 
 /**
- * Put `next` in as gameweek k's draft and carry its squad into the gameweeks after: each later
- * gameweek keeps its own transfers (who it sold and bought compared with the week before) on top of
- * the new squad, as far as they still make sense. Lineups and armbands stay; earlier gameweeks don't change.
+ * Carry a squad change into the gameweek after: `mine` was planned on top of `before`, which has
+ * now become `base`. `mine` keeps its own transfers (who it sold and bought compared with `before`)
+ * on top of `base`, as far as they still make sense; its lineup and armband stay.
+ */
+export function carryOnto(before: Draft, mine: Draft, base: Draft, positionOf: (id: number) => string): Draft {
+  const pos = (id: number): Position => {
+    const p = positionOf(id);
+    return isPosition(p) ? p : "MID";
+  };
+  const prevIds = squadIds(before);
+  const ids = squadIds(mine);
+  const sold = new Set(prevIds.filter((x) => !ids.includes(x)));
+  const bought = ids.filter((x) => !prevIds.includes(x));
+  const squad = squadIds(base).filter((x) => !sold.has(x));
+  for (const b of bought) {
+    const p = pos(b);
+    if (!squad.includes(b) && squad.filter((x) => pos(x) === p).length < SQUAD_SHAPE[p]) squad.push(b);
+  }
+  return reconcile(mine, squad, positionOf);
+}
+
+/**
+ * Put `next` in as gameweek k's draft and carry its squad into the gameweeks after (`carryOnto`).
+ * Earlier gameweeks don't change.
  */
 export function carryForward(
   drafts: readonly Draft[],
@@ -293,25 +314,12 @@ export function carryForward(
 ): Draft[] {
   const out = [...drafts];
   out[k] = next;
-  const pos = (id: number): Position => {
-    const p = positionOf(id);
-    return isPosition(p) ? p : "MID";
-  };
   for (let j = k + 1; j < drafts.length; j++) {
     const before = drafts[j - 1];
     const mine = drafts[j];
     const base = out[j - 1];
     if (!before || !mine || !base) continue;
-    const prevIds = squadIds(before);
-    const ids = squadIds(mine);
-    const sold = new Set(prevIds.filter((x) => !ids.includes(x)));
-    const bought = ids.filter((x) => !prevIds.includes(x));
-    const squad = squadIds(base).filter((x) => !sold.has(x));
-    for (const b of bought) {
-      const p = pos(b);
-      if (!squad.includes(b) && squad.filter((x) => pos(x) === p).length < SQUAD_SHAPE[p]) squad.push(b);
-    }
-    out[j] = reconcile(mine, squad, positionOf);
+    out[j] = carryOnto(before, mine, base, positionOf);
   }
   return out;
 }
