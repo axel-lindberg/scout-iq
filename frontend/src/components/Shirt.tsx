@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from "react";
+import { memo, useId, type ReactNode } from "react";
 import { SHIRT_ASPECT, kitFor, type Collar, type Kit, type Pattern, type ShoulderLine } from "../lib/kits";
 
 interface Props {
@@ -166,14 +166,15 @@ function triangle(rand: () => number, cx: number, cy: number, r: number) {
 }
 
 /** The shapes of one pattern, in the full 110 x 145 box (the caller clips them). */
-function patternShapes(p: Pattern, uid: string, seed: string): ReactNode {
+function patternShapes(p: Pattern, uid: string, seed: string, detail: number): ReactNode {
+  const n = (count: number) => Math.round(count * detail);
   switch (p.type) {
     case "stripes": {
       // The centred colour's stripes at their distances from the centre line, the other as background.
       const [main, other] = p.colors;
       const [wMain, wOther] = p.widths;
       const bars: [number, number][] = [[0, wMain / 2]];
-      for (let d = wMain / 2 + wOther; d < 60; d += wMain + wOther) bars.push([d, d + wMain]);
+      for (let d = wMain / 2 + wOther; d < 60; d += Math.max(wMain + wOther, 1)) bars.push([d, d + wMain]);
       return (
         <>
           <rect width="110" height="145" fill={other} />
@@ -186,7 +187,7 @@ function patternShapes(p: Pattern, uid: string, seed: string): ReactNode {
     case "pinstripes": {
       const d: string[] = [];
       const off = p.offset ?? 0;
-      for (let x = off; x < 60; x += p.gap) {
+      for (let x = off; x < 60; x += Math.max(p.gap, 0.5)) {
         d.push(`M${r2(55 + x)} 0 V145`);
         if (x > 0) d.push(`M${r2(55 - x)} 0 V145`);
       }
@@ -194,7 +195,7 @@ function patternShapes(p: Pattern, uid: string, seed: string): ReactNode {
     }
     case "lines": {
       const lines: ReactNode[] = [];
-      for (let y = p.from, i = 0; y < 145; y += p.gap, i++) {
+      for (let y = p.from, i = 0; y < 145; y += Math.max(p.gap, 0.5), i++) {
         lines.push(
           <path key={y} d={`M0 ${y} H110`} stroke={p.colors[i % p.colors.length]} strokeWidth={p.width ?? 1.1} />,
         );
@@ -255,7 +256,7 @@ function patternShapes(p: Pattern, uid: string, seed: string): ReactNode {
       const size = p.size ?? 9;
       return (
         <g opacity={p.opacity ?? 1}>
-          {Array.from({ length: p.count ?? 24 }, (_, i) => {
+          {Array.from({ length: n(p.count ?? 24) }, (_, i) => {
             const cx = rand() * 116 - 3;
             const cy = rand() * 150 - 3;
             const pts = triangle(rand, cx, cy, size * (0.55 + rand() * 0.9));
@@ -269,7 +270,7 @@ function patternShapes(p: Pattern, uid: string, seed: string): ReactNode {
       const len = p.length ?? 6;
       const base = ((p.angle ?? -60) * Math.PI) / 180;
       const d: string[] = [];
-      for (let i = 0; i < (p.count ?? 36); i++) {
+      for (let i = 0; i < n(p.count ?? 36); i++) {
         const x = rand() * 110;
         const y = 8 + rand() * 137;
         const l = len * (0.4 + rand() * 0.6);
@@ -310,7 +311,7 @@ function patternShapes(p: Pattern, uid: string, seed: string): ReactNode {
       if (p.style === "shards") {
         return (
           <g opacity={p.opacity ?? 0.85}>
-            {Array.from({ length: 80 }, (_, i) => (
+            {Array.from({ length: n(80) }, (_, i) => (
               <polygon key={i} points={triangle(rand, rand() * 112 - 1, yAt(), 3 + rand() * 6)} fill={pick()} />
             ))}
           </g>
@@ -326,7 +327,7 @@ function patternShapes(p: Pattern, uid: string, seed: string): ReactNode {
       ];
       return (
         <g opacity={p.opacity ?? 0.9} fill="none" strokeWidth="1" strokeLinejoin="round">
-          {Array.from({ length: 230 }, (_, i) => {
+          {Array.from({ length: n(230) }, (_, i) => {
             let x = rand() * 112 - 1;
             let y = yAt();
             const pts: Pt[] = [[x, y]];
@@ -361,7 +362,10 @@ function onSleeves(p: Pattern): boolean {
     case "speckle":
     case "lower":
       return p.sleeves ?? true;
-    default:
+    case "sash":
+      return false;
+    case "hex":
+    case "mottle":
       return true;
   }
 }
@@ -401,12 +405,11 @@ function CollarShapes({ collar, body }: { collar: Collar; body: string }) {
   );
 }
 
-function KitShapes({ kit, long, uid, seed }: { kit: Kit; long: boolean; uid: string; seed: string }) {
+function KitShapes({ kit, long, uid, seed, detail }: { kit: Kit; long: boolean; uid: string; seed: string; detail: number }) {
   const kind = long ? "long" : "short";
   const body = bodyPath(kit.collar.style);
   const sleeves = SLEEVES[kind];
   const patterns = kit.patterns ?? [];
-  const sleevePatterns = patterns.filter(onSleeves);
   const bodyFill = kit.fade ? `url(#${uid}-fade)` : kit.body;
   const sleeveFill = kit.sleeves ?? bodyFill;
   const shoulderLines: ShoulderLine[] = kit.shoulder ? ([] as ShoulderLine[]).concat(kit.shoulder) : [];
@@ -432,6 +435,12 @@ function KitShapes({ kit, long, uid, seed }: { kit: Kit; long: boolean; uid: str
   return (
     <>
       <defs>
+        {/* Each pattern once; the body and the sleeves both <use> it. */}
+        {patterns.map((p, i) => (
+          <g key={i} id={`${uid}-p${i}`}>
+            {patternShapes(p, `${uid}-p${i}`, `${seed}-${i}`, detail)}
+          </g>
+        ))}
         <clipPath id={`${uid}-b`}>
           <path d={body} />
         </clipPath>
@@ -471,8 +480,8 @@ function KitShapes({ kit, long, uid, seed }: { kit: Kit; long: boolean; uid: str
       {/* The body first: fill, prints, panels, raglan, trims, light, outline. */}
       <g clipPath={`url(#${uid}-b)`}>
         <rect width="110" height="145" fill={bodyFill} />
-        {patterns.map((p, i) => (
-          <g key={i}>{patternShapes(p, `${uid}-b${i}`, `${seed}-${i}`)}</g>
+        {patterns.map((_, i) => (
+          <use key={i} href={`#${uid}-p${i}`} />
         ))}
         {kit.sidePanels &&
           SIDE_PANELS[kit.sidePanels.side ?? "both"].map((d) => <path key={d} d={d} fill={kit.sidePanels?.color} />)}
@@ -490,9 +499,7 @@ function KitShapes({ kit, long, uid, seed }: { kit: Kit; long: boolean; uid: str
       <g clipPath={`url(#${uid}-s)`}>
         <rect width="110" height="145" fill={sleeveFill} />
         {kit.forearms && long && <rect y="88" width="110" height="57" fill={kit.forearms} />}
-        {sleevePatterns.map((p, i) => (
-          <g key={i}>{patternShapes(p, `${uid}-s${i}`, `${seed}-${i}`)}</g>
-        ))}
+        {patterns.map((p, i) => (onSleeves(p) ? <use key={i} href={`#${uid}-p${i}`} /> : null))}
         {kit.cuff && <path d={cuffLine(kind, cuffW / 2).join(" ")} stroke={kit.cuff} strokeWidth={cuffW} />}
         {trims.map((c, i) => (
           <path key={i} d={cuffLine(kind, cuffW + 0.5 + i * 1.5).join(" ")} stroke={c} strokeWidth="0.9" />
@@ -515,8 +522,11 @@ function KitShapes({ kit, long, uid, seed }: { kit: Kit; long: boolean; uid: str
 /** The plain grey shirt: no team code, or a club we haven't drawn. */
 const PLAIN: Kit = { body: "#c4cac2", collar: { style: "crew", color: "#a9b0a7" }, cuff: "#b5bcb3" };
 
-/** A team's shirt, drawn from `lib/kits.ts` (decorative: the player's name is always shown next to it). */
-export function Shirt({ teamCode, isGoalkeeper = false, size = 40, className = "" }: Props) {
+/**
+ * A team's shirt, drawn from `lib/kits.ts` (decorative: the player's name is always shown next to it).
+ * Memoised: a list re-renders often (typing in search) and busy prints have hundreds of shapes.
+ */
+export const Shirt = memo(function Shirt({ teamCode, isGoalkeeper = false, size = 40, className = "" }: Props) {
   const uid = `kit${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const kit = kitFor(teamCode, isGoalkeeper);
   return (
@@ -534,7 +544,8 @@ export function Shirt({ teamCode, isGoalkeeper = false, size = 40, className = "
         long={!!kit && isGoalkeeper}
         uid={uid}
         seed={`${teamCode}${isGoalkeeper ? "gk" : ""}`}
+        detail={size >= 48 ? 1 : 0.45}
       />
     </svg>
   );
-}
+});
