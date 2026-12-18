@@ -33,8 +33,8 @@ const bodyPath = (collar: Collar["style"]) =>
   `C77 140.5 86.5 138 87 132 L86 50 C85 40 85 25 86.2 14.4 C81 10.5 75 7.75 70 6 ${NECK[collar]} Z`;
 
 const SLEEVES = {
-  // Hangs straight down to a near-level cuff, lying over the body's side.
-  short: pair(`M23.8 14.4 ${SHOULDER_OUT} L10 58.5 L23.5 62 L24 50 ${SEAM_UP} Z`),
+  // Broad shoulders and a sleeve angled out from the body, with a small notch under the arm.
+  short: pair(`M23.8 14.4 C16.5 17.5 10.5 21 7.5 28 L1 55 L19.5 62 L24 50 ${SEAM_UP} Z`),
   // Lies against the body to the waist, then the forearm comes away from it a little, keeping its
   // width down to a straight cuff.
   long: pair(
@@ -43,12 +43,12 @@ const SLEEVES = {
 } as const;
 /** Cuff band and its trim line, drawn along the sleeve's end and clipped to the sleeve. */
 const CUFF = {
-  short: { band: pair("M4.7 55.1 L29.8 61.6"), trim: pair("M5.3 52.8 L30.4 59.3"), width: 4 },
+  short: { band: pair("M-3.9 51 L25.8 62.3"), trim: pair("M-3.1 48.9 L26.6 60.1"), width: 4 },
   long: { band: pair("M-0.5 122 L23.3 126"), trim: pair("M0 119.3 L23.8 123.3"), width: 5 },
 } as const;
 /** A band just inside the shoulder line, from the collar down the outside of the sleeve. */
 const SHOULDER = {
-  short: pair("M42.5 8.6 C36 10.6 30.5 13 25.5 16.5 C20.5 20 16.5 25 14.7 32 L12.6 53"),
+  short: pair("M42.5 8.6 C36 10.6 30.5 13 25.5 16.5 C18.5 19.5 12.8 23 10 29.5 L5 50"),
   long: pair("M42.5 8.6 C36 10.6 30.5 13 25.5 16.5 C20.5 20 16.5 25 14.7 32 C13.6 45 13.2 58 12.9 70"),
 } as const;
 const COLLAR_SHADOW = {
