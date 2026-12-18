@@ -32,11 +32,11 @@ describe("paths page", () => {
 
     // One card per gameweek from the start, each playing its best XI; Haaland blanks in GW13 (5-4-1, Isak captain).
     expect(cards()).toEqual([
-      "GW11, 54.6 points, no transfers",
-      "GW12, 54.6 points, no transfers",
-      "GW13, 46.5 points, no transfers",
-      "GW14, 54.6 points, no transfers",
-      "GW15, 54.6 points, no transfers, Path A total 264.9",
+      "GW11, 54.6 points, no transfers, 2 free transfers and £0.9m left",
+      "GW12, 54.6 points, no transfers, 3 free transfers and £0.9m left",
+      "GW13, 46.5 points, no transfers, 4 free transfers and £0.9m left",
+      "GW14, 54.6 points, no transfers, 5 free transfers and £0.9m left",
+      "GW15, 54.6 points, no transfers, 5 free transfers and £0.9m left, Path A total 264.9",
     ]);
     expect(card(/^GW11,/)).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByText("Best XI, picked automatically")).toBeInTheDocument();
@@ -45,11 +45,11 @@ describe("paths page", () => {
     await user.click(screen.getByRole("button", { name: "Remove Semenyo" }));
     await user.click(within(screen.getByRole("list", { name: "MIDs to buy" })).getByRole("button", { name: "Buy Mbeumo" }));
     expect(cards()).toEqual([
-      "GW11, 56.2 points, Semenyo → Mbeumo",
-      "GW12, 56.2 points, no transfers",
-      "GW13, 48.7 points, no transfers",
-      "GW14, 56.2 points, no transfers",
-      "GW15, 56.2 points, no transfers, Path A total 273.5",
+      "GW11, 56.2 points, Semenyo → Mbeumo, 1 free transfer and £0.4m left",
+      "GW12, 56.2 points, no transfers, 2 free transfers and £0.4m left",
+      "GW13, 48.7 points, no transfers, 3 free transfers and £0.4m left",
+      "GW14, 56.2 points, no transfers, 4 free transfers and £0.4m left",
+      "GW15, 56.2 points, no transfers, 5 free transfers and £0.4m left, Path A total 273.5",
     ]);
     expect(points()).toBe("56.2"); // and in GW13 Mbeumo (5.5) took the armband from Isak
 
@@ -60,17 +60,17 @@ describe("paths page", () => {
     // Your own lineup in GW12 is kept (and marked) until you go back to the best XI.
     await user.click(card(/^GW12,/));
     await user.click(screen.getByRole("button", { name: "Make Raya captain" }));
-    expect(card(/^GW12, 53.0 points, no transfers, own lineup$/)).toBeInTheDocument();
+    expect(card(/^GW12, 53.0 points, no transfers, own lineup, 2 free transfers and £0.4m left$/)).toBeInTheDocument();
     expect(screen.getByText("Your own lineup · best XI 56.2")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Use best XI" }));
-    expect(card(/^GW12, 56.2 points, no transfers$/)).toBeInTheDocument();
+    expect(card(/^GW12, 56.2 points, no transfers, 2 free transfers and £0.4m left$/)).toBeInTheDocument();
 
     // A new path from your squad: all five gameweeks at once, compared with path A.
     await user.click(screen.getByRole("button", { name: /Your squad before GW11/ }));
     await user.click(screen.getByRole("button", { name: "New path" }));
     expect(cards()).toHaveLength(10);
     expect(card(/Path A total 273.5, best/)).toBeInTheDocument();
-    expect(card(/^GW15, 54.6 points, no transfers, Path B total 264.9$/)).toBeInTheDocument();
+    expect(card(/^GW15, 54.6 points, no transfers, 5 free transfers and £0.9m left, Path B total 264.9$/)).toBeInTheDocument();
     expect(screen.getByText("−8.6")).toBeInTheDocument();
 
     // Remembered for this squad.

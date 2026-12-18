@@ -70,6 +70,7 @@ function NodeCard({ s, n, col, row }: { s: PathsModel; n: PathNode; col: number;
     lines.length ? lines.join(", ") : "no transfers",
     st.state.hits > 0 ? `${String(st.state.hits)} point hit` : "",
     n.manual ? "own lineup" : "",
+    `${String(st.state.freeLeft)} free transfer${st.state.freeLeft === 1 ? "" : "s"} and £${st.state.bank.toFixed(1)}m left`,
     leaf ? `${name ?? "path"} total ${st.total.toFixed(1)}${isBest ? ", best" : ""}` : "",
     problem ?? "",
   ]
@@ -88,19 +89,23 @@ function NodeCard({ s, n, col, row }: { s: PathsModel; n: PathNode; col: number;
     >
       <span className="flex flex-1 flex-col px-3.5 pt-3">
         <span className="flex items-center justify-between gap-2">
-          <span className={`ui-caption ${on ? "text-accent" : ""}`}>
-            GW{gw}
-            {n.manual && <span className="ml-1.5 text-ink-2" title="Lineup set by hand">· own XI</span>}
+          <span className={`ui-caption ${on ? "text-accent" : ""}`}>GW{gw}</span>
+          <span className="ui-num truncate text-[11px] text-ink-2" title="Free transfers and bank left after this gameweek's transfers">
+            {st.state.freeLeft} FT · <span className={st.state.bank < -1e-9 ? "text-bad" : ""}>£{st.state.bank.toFixed(1)}m</span>
           </span>
-          {problem ? (
-            <span className="size-2 rounded-full bg-warn" title={problem} />
-          ) : st.state.hits > 0 ? (
-            <span className="ui-num text-[12px] font-semibold text-bad">−{st.state.hits}</span>
-          ) : (
-            st.state.made > 0 && <span className="ui-num text-[11px] text-muted">{st.state.freeLeft} FT left</span>
-          )}
         </span>
-        <span className="ui-num mt-0.5 text-[24px] leading-tight font-semibold tracking-[-0.02em]">{st.points.toFixed(1)}</span>
+        <span className="mt-0.5 flex items-center justify-between gap-2">
+          <span className="ui-num text-[24px] leading-tight font-semibold tracking-[-0.02em]">{st.points.toFixed(1)}</span>
+          <span className="flex items-center gap-1.5">
+            {st.state.hits > 0 && <span className="ui-num text-[12px] font-semibold text-bad">−{st.state.hits}</span>}
+            {n.manual && (
+              <span className="text-[11px] text-ink-2" title="Lineup set by hand">
+                own XI
+              </span>
+            )}
+            {problem && <span className="size-2 rounded-full bg-warn" title={problem} />}
+          </span>
+        </span>
         <span className="mt-1 flex min-h-0 flex-col text-[12px] leading-[1.35]">
           {lines.length === 0 ? (
             <span className="text-muted">No transfers</span>

@@ -191,7 +191,7 @@ cd frontend && npm run gen:api       # after changing an API response model
   (unsaved transfers aren't persisted). Chips show the price under the xPts bar.
 - Paths page (`/paths`, header): a tree of plans left to right. Root = the loaded squad (no changes,
   not editable), one column per predicted GW; each card = one GW's team (points minus hits,
-  transfers vs its parent); the last card of a path shows its total and how far behind the best path
+  transfers vs its parent, free transfers and bank left after them); the last card of a path shows its total and how far behind the best path
   over the same GWs it is. Every add makes a whole path to the last GW (New path from the root,
   Branch from here, Duplicate = the card and what follows). Each card plays its squad's best XI for
   its GW (`bestLineup`) unless its lineup was set by hand ("own XI", Use best XI to undo); a transfer
