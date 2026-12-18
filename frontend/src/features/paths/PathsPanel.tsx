@@ -47,14 +47,13 @@ function NodePanel({ s }: { s: PathsModel }) {
   if (!s.sel || !st || !v) return null;
   const leaf = s.isLeaf(s.sel.id);
   const next = s.gameweeks[st.gwIdx + 1];
-  const bestNote =
-    s.best !== undefined
-      ? Math.abs(s.best.expected_points - (st.points + st.state.hits)) < 0.05
-        ? "Best possible XI"
-        : `Best XI ${s.best.expected_points.toFixed(1)}`
-      : s.checkingBest
-        ? "Checking the best XI…"
-        : null;
+  const lineupPts = st.points + st.state.hits;
+  const bestNote = !s.manual
+    ? "Best XI, picked automatically"
+    : s.bestPoints !== null && s.bestPoints - lineupPts >= 0.05
+      ? `Your own lineup · best XI ${s.bestPoints.toFixed(1)}`
+      : "Your own lineup";
+  const last = s.gameweeks.at(-1) ?? 0;
   return (
     <div className="ui-card p-6 sm:p-7">
       <p className="ui-caption">GW{v.gw} points</p>
@@ -70,7 +69,7 @@ function NodePanel({ s }: { s: PathsModel }) {
         </span>
       </div>
       <p className="ui-num mt-2 min-h-[1.25rem] text-[13px] text-ink-2">
-        {st.state.hits > 0 ? `${(st.points + st.state.hits).toFixed(1)} − ${String(st.state.hits)} hit` : ""}
+        {st.state.hits > 0 ? `${lineupPts.toFixed(1)} − ${String(st.state.hits)} hit` : ""}
         {st.state.hits > 0 && bestNote ? " · " : ""}
         {bestNote}
       </p>
@@ -83,31 +82,32 @@ function NodePanel({ s }: { s: PathsModel }) {
         <Tiles s={s} />
       </div>
       <div className="mt-6 flex flex-wrap gap-2">
-        <button
-          type="button"
-          className="ui-btn-2"
-          disabled={s.best === undefined}
-          title={`Best XI, bench order and captain for these 15 players in GW${String(v.gw)}`}
-          onClick={s.optimise}
-        >
-          Best XI
-        </button>
+        {s.manual && (
+          <button
+            type="button"
+            className="ui-btn-2"
+            title={`Best XI, bench order and captain for these 15 players in GW${String(v.gw)}, kept up to date with transfers`}
+            onClick={s.optimise}
+          >
+            Use best XI
+          </button>
+        )}
         {next !== undefined && (
           <button
             type="button"
             className="ui-btn-2"
-            title={leaf ? undefined : "Another option for the next gameweek, branching from here"}
+            title={leaf ? undefined : `A new path from here to GW${String(last)}: other choices from GW${String(next)} on`}
             onClick={() => {
               s.addAfter(s.selectedId);
             }}
           >
-            {leaf ? `Add GW${String(next)}` : `Branch GW${String(next)}`}
+            {leaf ? `Add GW${String(next)}${next === last ? "" : `–${String(last)}`}` : "Branch from here"}
           </button>
         )}
         <button
           type="button"
           className="ui-btn-2"
-          title={`A copy of this team: another option for GW${String(v.gw)}`}
+          title={`A copy of this card and what follows it: another option from GW${String(v.gw)} on`}
           onClick={() => {
             s.duplicateNode(s.selectedId);
           }}
@@ -135,8 +135,8 @@ function RootPanel({ s }: { s: PathsModel }) {
       <div>
         <p className="text-[17px] font-semibold tracking-[-0.01em]">Your squad before GW{first}</p>
         <p className="mt-1 max-w-[60ch] text-[14px] text-muted">
-          The start of every path, with no changes. Add a GW{first} card to plan a path; add more from the same card to compare
-          different choices side by side.
+          The start of every path, with no changes. Add a path to plan GW{first} to GW{s.gameweeks.at(-1) ?? first}; add more to
+          compare different choices side by side.
         </p>
       </div>
       <button
@@ -146,7 +146,7 @@ function RootPanel({ s }: { s: PathsModel }) {
           s.addAfter(s.selectedId);
         }}
       >
-        Add GW{first}
+        New path
       </button>
     </div>
   );
@@ -156,14 +156,15 @@ function PathsBody(props: PathInputs) {
   const s = usePathTree(props);
   return (
     <div className="space-y-8">
-      <div className="ui-section-head flex-wrap">
-        <div className="min-w-0">
+      <div className="ui-section-head">
+        <div className="min-w-0 flex-1">
           <h2 className="ui-h2">Paths</h2>
           <p className="mt-1 text-[14px] text-muted">
-            Plan different transfers and lineups week by week and compare where each path ends up. Click a card to edit its team.
+            Plan different transfers week by week and compare where each path ends up. Each card plays its best XI; click one to
+            make transfers or set your own lineup.
           </p>
         </div>
-        <div className="flex items-center gap-2" aria-live="polite">
+        <div className="flex shrink-0 items-center gap-2" aria-live="polite">
           {s.undo && (
             <button type="button" className="ui-btn-2 min-h-9 px-4 text-[13px]" onClick={s.undo}>
               Undo

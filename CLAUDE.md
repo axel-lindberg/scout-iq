@@ -99,7 +99,7 @@ My team: FPL entry endpoints (`fpl_api.fetch_entry_team`) or 15 hand-picked ids 
   `teamStore.ts` (loaded squad + saved plan with a squad/lineup per GW in localStorage; the chat sends
   the first GW's planned squad),
   `squad.ts` (squad rules), `plan.ts` (pure draft logic: slots, swaps, armband, per-GW transfers,
-  `carryOnto`), `pathTree.ts` (Paths tree: nodes, layout, edits carried to descendants, per-node
+  `carryOnto`, `bestLineup` = a copy of `team.best_xi`), `pathTree.ts` (Paths tree: nodes, layout, edits carried to descendants, per-node
   stats), `pathStore.ts` (the tree in localStorage, per squad),
   `difficulty.ts` (5 colour steps (`--fdr-*` tokens, `LEVEL_FILL`), the 1.00-rating levels used by
   Predictions' fixture tags, Fixtures URL state), `fixtureValues.ts` (Fixtures page values: goal
@@ -192,10 +192,12 @@ cd frontend && npm run gen:api       # after changing an API response model
 - Paths page (`/paths`, header): a tree of plans left to right. Root = the loaded squad (no changes,
   not editable), one column per predicted GW; each card = one GW's team (points minus hits,
   transfers vs its parent); the last card of a path shows its total and how far behind the best path
-  over the same GWs it is. Click a card to edit it on the same pitch as My team; a squad change
-  carries into the cards after it. Add GW / Branch / Duplicate / Delete (+ Undo) / Start over;
-  Best XI from `/api/team/analyze`. New cards copy the parent's team (lineup included). Saved
-  automatically in localStorage for that squad; independent of My team's saved plan.
+  over the same GWs it is. Every add makes a whole path to the last GW (New path from the root,
+  Branch from here, Duplicate = the card and what follows). Each card plays its squad's best XI for
+  its GW (`bestLineup`) unless its lineup was set by hand ("own XI", Use best XI to undo); a transfer
+  carries into the cards after it and makes every card whose squad changed automatic again.
+  Delete (+ Undo) / Start over. Saved in localStorage for that squad, re-optimised on load (new
+  predictions); independent of My team's saved plan.
 - Pitch GW arrows (‹ ›) step through the 5 predicted GWs; each GW has its own squad, lineup and
   armband (`plan.lineups[gw]`). A transfer in GW k carries into later GWs (`plan.carryForward`, which
   keeps their own transfers), never earlier ones. `plan.planStates` rolls free transfers (left + 1,
@@ -299,3 +301,7 @@ cd frontend && npm run gen:api       # after changing an API response model
   transfers counted against the parent with FPL's roll-over along the path, and a parent's squad
   change carried into its descendants (`carryOnto`, the same rule as My team's later GWs). Saved
   at once, not on Save: it's a scratchpad for comparing, not the plan the chat sends.
+- 2026-12-18: Paths cards use the best XI by default, computed in the browser by `bestLineup`, a line-
+  for-line copy of `team.best_xi` (same pool xPts from `/api/players`, same formation order and id
+  tie-breaks; checked against Python in `plan.test.ts`'s case). Asking `team.py` per squad would lag
+  behind every transfer across many cards. My team still takes its best XI from `team.py`.

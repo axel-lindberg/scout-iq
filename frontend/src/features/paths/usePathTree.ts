@@ -4,30 +4,29 @@
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { PlayerOption } from "../../api/endpoints";
-import { useTeamAnalysis } from "../../api/queries";
 import { gradeCuts, gradeOf } from "../../lib/grade";
 import { loadPaths, savePaths } from "../../lib/pathStore";
 import {
-  addChild,
+  addChain,
+  autoLineups,
   childrenOf,
   depthOf,
   draftOf,
   duplicate,
   editNode,
   layout,
-  newId,
   nodeOf,
   type NodeStats,
   type PathTree,
   removeNode,
+  resetLineup,
   ROOT,
   treeStats,
 } from "../../lib/pathTree";
-import { type Draft, draftFromLineup, emptySlots, squadIds } from "../../lib/plan";
+import { bestLineup, type Draft, emptySlots, squadIds } from "../../lib/plan";
 import { squadErrors } from "../../lib/squad";
-import { type SavedTeam, teamRequest } from "../../lib/teamStore";
+import type { SavedTeam } from "../../lib/teamStore";
 import { type DraftView, useDraftEditor } from "../team/useDraftEditor";
-import { fromBackend } from "../team/usePlan";
 
 export interface PathInputs {
   team: SavedTeam;
@@ -37,11 +36,28 @@ export interface PathInputs {
   rootDraft: Draft;
 }
 
-const freshTree = (root: Draft): PathTree => ({ root, nodes: [{ id: "n1", parent: ROOT, draft: root }] });
 const letter = (i: number) => (i < 26 ? String.fromCharCode(65 + i) : String(i + 1));
 
 export function usePathTree({ team, players, gameweeks, rootDraft }: PathInputs) {
-  const [tree, setTree] = useState<PathTree>(() => loadPaths(team.playerIds) ?? freshTree(rootDraft));
+  const byId = useMemo(() => new Map(players.map((p) => [p.id, p])), [players]);
+  const cutsByGw = useMemo(() => gameweeks.map((_, k) => gradeCuts(players.map((p) => p.expected_points[k] ?? 0))), [players, gameweeks]);
+  const playerOf = useCallback((id: number) => byId.get(id), [byId]);
+  const teamOf = useCallback((id: number) => byId.get(id)?.team ?? "", [byId]);
+  const positionOf = (id: number) => byId.get(id)?.position ?? "MID";
+  const priceOf = (id: number) => byId.get(id)?.price ?? 0;
+  const xptsAt = (id: number, k: number) => byId.get(id)?.expected_points[k] ?? 0;
+  /** Every automatic node plays its best XI: applied to every tree that goes into state. */
+  const auto = (t: PathTree) => autoLineups(t, positionOf, xptsAt);
+  /** A new tree: one full path from the root to the last gameweek. */
+  const fresh = () => auto(addChain({ root: rootDraft, nodes: [] }, ROOT, gameweeks.length).tree);
+
+  const [tree, setTreeRaw] = useState<PathTree>(() => {
+    const saved = loadPaths(team.playerIds);
+    return saved ? auto(saved) : fresh();
+  });
+  const setTree = (t: PathTree) => {
+    setTreeRaw(auto(t));
+  };
   const [selectedId, setSelectedId] = useState<string>(() => tree.nodes[0]?.id ?? ROOT);
   const [undo, setUndo] = useState<{ tree: PathTree; selected: string } | null>(null);
 
@@ -49,14 +65,7 @@ export function usePathTree({ team, players, gameweeks, rootDraft }: PathInputs)
     savePaths(team.playerIds, tree);
   }, [team.playerIds, tree]);
 
-  const byId = useMemo(() => new Map(players.map((p) => [p.id, p])), [players]);
-  const cutsByGw = useMemo(() => gameweeks.map((_, k) => gradeCuts(players.map((p) => p.expected_points[k] ?? 0))), [players, gameweeks]);
-  const playerOf = useCallback((id: number) => byId.get(id), [byId]);
-  const teamOf = useCallback((id: number) => byId.get(id)?.team ?? "", [byId]);
-  const positionOf = (id: number) => byId.get(id)?.position ?? "MID";
-  const priceOf = (id: number) => byId.get(id)?.price ?? 0;
-
-  const stats = treeStats(tree, team.bank, team.freeTransfers, (id, k) => byId.get(id)?.expected_points[k] ?? 0, priceOf);
+  const stats = treeStats(tree, team.bank, team.freeTransfers, xptsAt, priceOf);
   const { placed, rows } = layout(tree);
   const isLeaf = (id: string) => childrenOf(tree, id).length === 0;
 
@@ -88,17 +97,20 @@ export function usePathTree({ team, players, gameweeks, rootDraft }: PathInputs)
   const draft = sel?.draft ?? tree.root;
   const gwIdx = selStats?.gwIdx ?? 0;
   const edit = (next: Draft) => {
-    if (sel) setTree((t) => editNode(t, sel.id, next, positionOf));
+    if (sel) setTree(editNode(tree, sel.id, next, positionOf));
     setUndo(null);
   };
   const editor = useDraftEditor(draft, edit, playerOf);
   const problem = sel ? problemOf(sel.id) : null;
   const ids = squadIds(draft);
-  const analysis = useTeamAnalysis(
-    sel && selStats && problem === null ? teamRequest(ids, selStats.state.bank, selStats.state.freeLeft) : null,
-  );
-  const current = analysis.data !== undefined && !analysis.isPlaceholderData && !analysis.isFetching;
-  const best = current ? analysis.data.lineups.find((l) => l.gameweek === gameweeks[gwIdx]) : undefined;
+  /** The best XI's points for the selected node, when its lineup was set by hand. */
+  const bestPoints = (() => {
+    if (!sel?.manual) return null;
+    const best = bestLineup(ids, positionOf, (x) => xptsAt(x, gwIdx));
+    if (!best) return null;
+    const xi = best.starters.reduce((t, x) => t + xptsAt(x, gwIdx), 0);
+    return xi + xptsAt(best.captain, gwIdx);
+  })();
 
   const view: DraftView | null =
     sel && selStats
@@ -126,19 +138,20 @@ export function usePathTree({ team, players, gameweeks, rootDraft }: PathInputs)
     editor.clear();
   };
   const canAddAfter = (id: string) => depthOf(tree, id) < gameweeks.length;
+  /** A new path from `id` to the last gameweek; its first card is selected. */
   const addAfter = (id: string) => {
     if (!canAddAfter(id)) return;
-    const nid = newId(tree);
-    setTree(addChild(tree, id, nid));
+    const { tree: t, ids: added } = addChain(tree, id, gameweeks.length - depthOf(tree, id));
+    setTree(t);
     setUndo(null);
-    select(nid);
+    if (added[0]) select(added[0]);
   };
   const duplicateNode = (id: string) => {
-    if (id === ROOT) return;
-    const nid = newId(tree);
-    setTree(duplicate(tree, id, nid));
+    const { tree: t, id: copy } = duplicate(tree, id);
+    if (!copy) return;
+    setTree(t);
     setUndo(null);
-    select(nid);
+    select(copy);
   };
   const deleteNode = (id: string) => {
     const n = nodeOf(tree, id);
@@ -155,13 +168,14 @@ export function usePathTree({ team, players, gameweeks, rootDraft }: PathInputs)
   };
   const startOver = () => {
     setUndo({ tree, selected: selectedId });
-    const t = freshTree(rootDraft);
+    const t = fresh();
     setTree(t);
     select(t.nodes[0]?.id ?? ROOT);
   };
+  /** Back to the best XI for the selected card (it follows transfers again). */
   const optimise = () => {
-    if (!best) return;
-    edit(draftFromLineup(fromBackend(best), positionOf));
+    if (!sel) return;
+    setTree(resetLineup(tree, sel.id));
     editor.clear();
   };
 
@@ -182,8 +196,8 @@ export function usePathTree({ team, players, gameweeks, rootDraft }: PathInputs)
     selStats,
     view,
     problem,
-    best,
-    checkingBest: problem === null && Boolean(sel) && !current,
+    bestPoints,
+    manual: Boolean(sel?.manual),
     canAddAfter,
     select,
     addAfter,

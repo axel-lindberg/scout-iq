@@ -23,41 +23,62 @@ describe("paths page", () => {
     expect(screen.getByRole("link", { name: "Paths" })).toHaveClass("bg-surface-3"); // in the header, active
   });
 
-  it("builds paths from the loaded squad, edits a card on the pitch and compares the totals", async () => {
+  it("starts with a full path, plays the best XI after every transfer, keeps your own lineup, and compares paths", async () => {
     window.localStorage.setItem("scout-iq.team", JSON.stringify(TEAM));
     mockApi(api);
     const { user } = renderApp("/paths");
+    const graph = await screen.findByRole("group", { name: /Paths, one card per gameweek/ });
+    const cards = () => within(graph).getAllByRole("button", { name: /^GW1\d,/ }).map((b) => b.getAttribute("aria-label"));
 
-    // The start (no changes) and one GW11 card, selected, with the squad's points.
-    expect(await screen.findByRole("button", { name: /Your squad before GW11/ })).toBeInTheDocument();
-    expect(card(/^GW11, 54.6 points, no transfers, Path A total 54.6/)).toHaveAttribute("aria-pressed", "true");
-    expect(points()).toBe("54.6");
+    // One card per gameweek from the start, each playing its best XI; Haaland blanks in GW13 (5-4-1, Isak captain).
+    expect(cards()).toEqual([
+      "GW11, 54.6 points, no transfers",
+      "GW12, 54.6 points, no transfers",
+      "GW13, 46.5 points, no transfers",
+      "GW14, 54.6 points, no transfers",
+      "GW15, 54.6 points, no transfers, Path A total 264.9",
+    ]);
+    expect(card(/^GW11,/)).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("Best XI, picked automatically")).toBeInTheDocument();
 
-    // A transfer on the pitch: the card shows it and the new points.
+    // A transfer: this card and every card after it play the best XI with the new player.
     await user.click(screen.getByRole("button", { name: "Remove Semenyo" }));
     await user.click(within(screen.getByRole("list", { name: "MIDs to buy" })).getByRole("button", { name: "Buy Mbeumo" }));
-    expect(points()).toBe("56.2");
-    expect(card(/^GW11, 56.2 points, Semenyo → Mbeumo, Path A total 56.2$/)).toBeInTheDocument();
+    expect(cards()).toEqual([
+      "GW11, 56.2 points, Semenyo → Mbeumo",
+      "GW12, 56.2 points, no transfers",
+      "GW13, 48.7 points, no transfers",
+      "GW14, 56.2 points, no transfers",
+      "GW15, 56.2 points, no transfers, Path A total 273.5",
+    ]);
+    expect(points()).toBe("56.2"); // and in GW13 Mbeumo (5.5) took the armband from Isak
 
-    // An alternative from the start: path B, no transfers, behind A.
+    // Your own lineup in GW12 is kept (and marked) until you go back to the best XI.
+    await user.click(card(/^GW12,/));
+    await user.click(screen.getByRole("button", { name: "Make Raya captain" }));
+    expect(card(/^GW12, 53.0 points, no transfers, own lineup$/)).toBeInTheDocument();
+    expect(screen.getByText("Your own lineup · best XI 56.2")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Use best XI" }));
+    expect(card(/^GW12, 56.2 points, no transfers$/)).toBeInTheDocument();
+
+    // A new path from your squad: all five gameweeks at once, compared with path A.
     await user.click(screen.getByRole("button", { name: /Your squad before GW11/ }));
-    await user.click(screen.getByRole("button", { name: "Add GW11" }));
-    expect(card(/^GW11, 54.6 points, no transfers, Path B total 54.6$/)).toHaveAttribute("aria-pressed", "true");
-    expect(card(/Path A total 56.2, best/)).toBeInTheDocument();
-
-    // Path A goes on into GW12: the total is the sum, and Path A's GW11 card no longer ends a path.
-    await user.click(screen.getByRole("button", { name: /^Add GW12 after GW11 \(Path A\)/ }));
-    expect(card(/^GW12, 56.2 points, no transfers, Path A total 112.4$/)).toBeInTheDocument();
-    expect(screen.getByText("GW11–12 total")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "New path" }));
+    expect(cards()).toHaveLength(10);
+    expect(card(/Path A total 273.5, best/)).toBeInTheDocument();
+    expect(card(/^GW15, 54.6 points, no transfers, Path B total 264.9$/)).toBeInTheDocument();
+    expect(screen.getByText("−8.6")).toBeInTheDocument();
 
     // Remembered for this squad.
     const stored = JSON.parse(window.localStorage.getItem("scout-iq.paths") ?? "{}") as { tree: { nodes: unknown[] } };
-    expect(stored.tree.nodes).toHaveLength(3);
+    expect(stored.tree.nodes).toHaveLength(10);
 
-    // Delete, then undo.
-    await user.click(screen.getByRole("button", { name: "Delete" }));
-    expect(screen.queryByRole("button", { name: /Path A total 112.4/ })).not.toBeInTheDocument();
+    // Delete a card and what follows, then undo.
+    await user.click(card(/^GW14, 56.2/));
+    await user.click(screen.getByRole("button", { name: "Delete with what follows" }));
+    expect(cards()).toHaveLength(8);
+    expect(within(graph).getByRole("button", { name: /^Add GW14–15 after GW13 \(Path A\)/ })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Undo" }));
-    expect(card(/Path A total 112.4/)).toHaveAttribute("aria-pressed", "true");
+    expect(cards()).toHaveLength(10);
   });
 });

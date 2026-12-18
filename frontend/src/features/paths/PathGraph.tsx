@@ -7,9 +7,9 @@ import type { PathNode } from "../../lib/pathTree";
 import { ROOT } from "../../lib/pathTree";
 import type { PathsModel } from "./usePathTree";
 
-const W = 160;
+const W = 156;
 const H = 132;
-const GX = 36;
+const GX = 32;
 const GY = 16;
 const GHOST_H = 48;
 
@@ -69,6 +69,7 @@ function NodeCard({ s, n, col, row }: { s: PathsModel; n: PathNode; col: number;
     `${st.points.toFixed(1)} points`,
     lines.length ? lines.join(", ") : "no transfers",
     st.state.hits > 0 ? `${String(st.state.hits)} point hit` : "",
+    n.manual ? "own lineup" : "",
     leaf ? `${name ?? "path"} total ${st.total.toFixed(1)}${isBest ? ", best" : ""}` : "",
     problem ?? "",
   ]
@@ -87,7 +88,10 @@ function NodeCard({ s, n, col, row }: { s: PathsModel; n: PathNode; col: number;
     >
       <span className="flex flex-1 flex-col px-3.5 pt-3">
         <span className="flex items-center justify-between gap-2">
-          <span className={`ui-caption ${on ? "text-accent" : ""}`}>GW{gw}</span>
+          <span className={`ui-caption ${on ? "text-accent" : ""}`}>
+            GW{gw}
+            {n.manual && <span className="ml-1.5 text-ink-2" title="Lineup set by hand">· own XI</span>}
+          </span>
           {problem ? (
             <span className="size-2 rounded-full bg-warn" title={problem} />
           ) : st.state.hits > 0 ? (
@@ -180,7 +184,7 @@ export function PathGraph({ s }: { s: PathsModel }) {
             <button
               key={`ghost-${p.id}`}
               type="button"
-              aria-label={`Add GW${String(gw)} after ${p.id === ROOT ? "your squad" : `GW${String(s.gameweeks[p.col - 1] ?? 0)} (${s.pathName.get(p.id) ?? ""})`}`}
+              aria-label={`Add GW${String(gw)}${gw === s.gameweeks.at(-1) ? "" : `–${String(s.gameweeks.at(-1) ?? 0)}`} after ${p.id === ROOT ? "your squad" : `GW${String(s.gameweeks[p.col - 1] ?? 0)} (${s.pathName.get(p.id) ?? ""})`}`}
               className="ui-press absolute grid place-items-center rounded-tile border-[1.5px] border-dashed border-border-btn text-[13px] font-medium text-ink-2 transition-colors duration-300 hover:border-accent hover:text-accent"
               style={{ left: x(p.col + 1), top: mid(p.row) - GHOST_H / 2, width: W, height: GHOST_H }}
               onClick={() => {
@@ -188,6 +192,7 @@ export function PathGraph({ s }: { s: PathsModel }) {
               }}
             >
               + GW{gw}
+              {gw === s.gameweeks.at(-1) ? "" : `–${String(s.gameweeks.at(-1) ?? 0)}`}
             </button>
           );
         })}

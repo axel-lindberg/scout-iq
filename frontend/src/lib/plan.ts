@@ -63,6 +63,39 @@ export function draftFromLineup(l: Lineup, positionOf: (id: number) => string): 
   return { xi: l.starters.map(slot), bench: l.bench.map(slot), captain, vice };
 }
 
+/** DEF-MID-FWD shapes FPL allows, in the order `team.py` tries them. */
+const FORMATIONS: [number, number, number][] = [];
+for (let d = 3; d <= 5; d++) for (let m = 2; m <= 5; m++) for (let f = 1; f <= 3; f++) if (d + m + f === 10) FORMATIONS.push([d, m, f]);
+
+/**
+ * The best XI for one gameweek, a copy of `team.best_xi` (same xPts, same tie-breaks by id): every
+ * formation tried, captain and vice the XI's two best, bench = reserve GK then outfield by xPts.
+ * Null unless the ids make a full squad (2 GK, 5 DEF, 5 MID, 3 FWD).
+ */
+export function bestLineup(ids: readonly number[], positionOf: (id: number) => string, xptsOf: (id: number) => number): Lineup | null {
+  const better = (a: number, b: number) => xptsOf(b) - xptsOf(a) || a - b;
+  const order: Record<Position, number[]> = { GK: [], DEF: [], MID: [], FWD: [] };
+  for (const id of ids) {
+    const p = positionOf(id);
+    if (!isPosition(p)) return null;
+    order[p].push(id);
+  }
+  if ((Object.keys(SQUAD_SHAPE) as Position[]).some((p) => order[p].length !== SQUAD_SHAPE[p])) return null;
+  for (const p of Object.keys(order) as Position[]) order[p].sort(better);
+  let best: { total: number; xi: number[] } | null = null;
+  for (const [d, m, f] of FORMATIONS) {
+    const xi = [...order.GK.slice(0, 1), ...order.DEF.slice(0, d), ...order.MID.slice(0, m), ...order.FWD.slice(0, f)];
+    const total = xi.reduce((t, id) => t + xptsOf(id), 0);
+    if (best === null || total > best.total + 1e-9) best = { total, xi };
+  }
+  if (!best) return null;
+  const { xi } = best;
+  const ranked = [...xi].sort(better);
+  const rest = ids.filter((id) => !xi.includes(id));
+  const bench = [...rest.filter((id) => positionOf(id) === "GK"), ...rest.filter((id) => positionOf(id) !== "GK").sort(better)];
+  return { starters: xi, bench, captain: ranked[0] ?? 0, vice: ranked[1] ?? 0 };
+}
+
 /** The lineup by ids, or null while a slot is empty. */
 export function lineupOf(d: Draft): Lineup | null {
   const starters = d.xi.map((s) => s.id);

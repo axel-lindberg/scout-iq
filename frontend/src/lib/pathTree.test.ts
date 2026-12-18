@@ -1,18 +1,19 @@
 import {
-  addChild,
+  addChain,
+  autoLineups,
   depthOf,
   duplicate,
   editNode,
   isPathTree,
   layout,
-  newId,
   pathTo,
   type PathTree,
   removeNode,
+  resetLineup,
   ROOT,
   treeStats,
 } from "./pathTree";
-import { draftFromLineup, fillAt, removeAt, squadIds } from "./plan";
+import { draftFromLineup, fillAt, lineupOf, removeAt, squadIds, swap } from "./plan";
 
 // GK 1-2, DEF 10-14 (+60), MID 20-24 (+50, 51), FWD 30-32. XI 4-4-2 with 2, 24, 14, 32 on the bench.
 const POS: Record<number, string> = {};
@@ -34,10 +35,14 @@ const swapMid = (t: PathTree, node: string, id: number) => {
 
 describe("path tree", () => {
   // root -> a (GW1) -> b (GW2); root -> c (GW1, an alternative)
-  let t: PathTree = { root, nodes: [] };
-  t = addChild(t, ROOT, "a");
-  t = addChild(t, "a", "b");
-  t = addChild(t, ROOT, "c");
+  const t: PathTree = {
+    root,
+    nodes: [
+      { id: "a", parent: ROOT, draft: root },
+      { id: "b", parent: "a", draft: root },
+      { id: "c", parent: ROOT, draft: root },
+    ],
+  };
 
   it("lays leaves out one row each, a parent on its first child's row", () => {
     expect(layout(t)).toEqual({
@@ -51,7 +56,17 @@ describe("path tree", () => {
     });
     expect(depthOf(t, "b")).toBe(2);
     expect(pathTo(t, "b").map((n) => n.id)).toEqual(["a", "b"]);
-    expect(newId(t)).toBe("n4");
+  });
+
+  it("adds a whole path at once, one node per gameweek", () => {
+    const { tree, ids } = addChain(t, "c", 3);
+    expect(ids).toEqual(["n1", "n2", "n3"]);
+    expect(tree.nodes.slice(3).map((n) => [n.id, n.parent])).toEqual([
+      ["n1", "c"],
+      ["n2", "n1"],
+      ["n3", "n2"],
+    ]);
+    expect(depthOf(tree, "n3")).toBe(4);
   });
 
   it("carries a squad change into the nodes below, each keeping its own transfers", () => {
@@ -80,17 +95,43 @@ describe("path tree", () => {
     expect(hit).toMatchObject({ points: 30, total: 30 }); // 34 − 4
   });
 
-  it("duplicates a node as its next sibling and removes a node with everything below it", () => {
-    const d = duplicate(t, "a", "a2");
+  it("duplicates a node with everything below it, and removes a node with everything below it", () => {
+    const { tree: d, id } = duplicate(t, "a");
+    expect(id).toBe("n1");
     expect(d.nodes.map((n) => [n.id, n.parent])).toEqual([
       ["a", ROOT],
-      ["a2", ROOT],
       ["b", "a"],
+      ["n1", ROOT],
+      ["n2", "n1"],
       ["c", ROOT],
     ]);
-    expect(layout(d).placed.find((p) => p.id === "a2")).toEqual({ id: "a2", col: 1, row: 1 });
+    expect(layout(d).placed.find((p) => p.id === "n2")).toEqual({ id: "n2", col: 2, row: 1 });
     expect(removeNode(t, "a").nodes.map((n) => n.id)).toEqual(["c"]);
     expect(removeNode(t, ROOT)).toBe(t);
+  });
+
+  it("plays each automatic node's best XI for its own gameweek, and keeps a lineup set by hand", () => {
+    // GW1: 32 (bench forward) is the best player; GW2: 24 (bench midfielder) is.
+    const at = (id: number, k: number) => (k === 0 && id === 32 ? 9 : k === 1 && id === 24 ? 9 : id === 1 || id === 2 ? 1 : 2);
+    const x = autoLineups(t, pos, at);
+    const lineup = (tree: PathTree, id: string) => lineupOf(tree.nodes.find((n) => n.id === id)?.draft ?? root);
+    expect(lineup(x, "a")).toMatchObject({ captain: 32 });
+    expect(lineup(x, "a")?.starters).toContain(32);
+    expect(lineup(x, "b")).toMatchObject({ captain: 24 });
+    expect(autoLineups(x, pos, at)).toBe(x); // nothing left to change
+
+    // A swap on the pitch is the user's own lineup: kept.
+    const a = x.nodes[0]?.draft ?? root;
+    const own = editNode(x, "a", swap(a, { part: "xi", index: 1 }, { part: "bench", index: 2 }), pos);
+    expect(own.nodes[0]?.manual).toBe(true);
+    expect(autoLineups(own, pos, at).nodes[0]?.draft).toEqual(own.nodes[0]?.draft);
+    expect(autoLineups(resetLineup(own, "a"), pos, at).nodes[0]?.draft).toEqual(a);
+
+    // A transfer makes that node and the ones below whose squad changed automatic again.
+    const b = editNode(own, "b", swap(own.nodes[1]?.draft ?? root, { part: "bench", index: 1 }, { part: "bench", index: 2 }), pos);
+    expect(b.nodes[1]?.manual).toBe(true);
+    const sold = swapMid(b, "a", 50);
+    expect(sold.nodes.map((n) => n.manual)).toEqual([false, false, undefined]);
   });
 
   it("accepts only well-formed stored trees", () => {

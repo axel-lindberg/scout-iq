@@ -6,8 +6,21 @@
  *
  * Transfers are counted against the parent, with FPL's free-transfer roll-over along the path.
  * Changing a node's squad carries into its descendants: each keeps its own transfers on top.
+ * A node plays its squad's best XI for its gameweek unless its lineup was set by hand (`manual`);
+ * a squad change makes the node, and every node below whose squad changed, automatic again.
  */
-import { carryOnto, type Draft, type GwState, lineupPoints, planStates, squadIds } from "./plan";
+import {
+  bestLineup,
+  carryOnto,
+  type Draft,
+  draftFromLineup,
+  emptySlots,
+  type GwState,
+  lineupPoints,
+  planStates,
+  sameDraft,
+  squadIds,
+} from "./plan";
 
 export const ROOT = "root";
 
@@ -15,6 +28,8 @@ export interface PathNode {
   id: string;
   parent: string;
   draft: Draft;
+  /** The lineup was set by hand: keep it instead of the best XI. */
+  manual?: boolean;
 }
 export interface PathTree {
   root: Draft;
@@ -39,62 +54,125 @@ export function pathTo(t: PathTree, id: string): PathNode[] {
 
 export const depthOf = (t: PathTree, id: string): number => pathTo(t, id).length;
 
-export function newId(t: PathTree): string {
+/** Unused ids n1, n2, ... in order. */
+function idMaker(t: PathTree): () => string {
   const used = new Set(t.nodes.map((n) => n.id));
-  let k = t.nodes.length + 1;
-  while (used.has(`n${String(k)}`)) k += 1;
-  return `n${String(k)}`;
+  let k = 0;
+  return () => {
+    do k += 1;
+    while (used.has(`n${String(k)}`));
+    used.add(`n${String(k)}`);
+    return `n${String(k)}`;
+  };
 }
 
-/** A new node under `parent` for the gameweek after it, starting as a copy of the parent's team. */
-export function addChild(t: PathTree, parent: string, id: string): PathTree {
+/**
+ * `count` new nodes in a chain under `parent`, one per gameweek, each a copy of the parent's squad
+ * (automatic lineups). Returns the tree and the new ids, first gameweek first.
+ */
+export function addChain(t: PathTree, parent: string, count: number): { tree: PathTree; ids: string[] } {
   const draft = draftOf(t, parent);
-  if (!draft) return t;
-  return { ...t, nodes: [...t.nodes, { id, parent, draft }] };
+  if (!draft || count < 1) return { tree: t, ids: [] };
+  const next = idMaker(t);
+  const ids: string[] = [];
+  const nodes = [...t.nodes];
+  let up = parent;
+  for (let i = 0; i < count; i++) {
+    const id = next();
+    nodes.push({ id, parent: up, draft });
+    ids.push(id);
+    up = id;
+  }
+  return { tree: { ...t, nodes }, ids };
 }
 
-/** A copy of node `id` (without its descendants) as its next sibling: another option for that gameweek. */
-export function duplicate(t: PathTree, id: string, copyId: string): PathTree {
-  const k = t.nodes.findIndex((n) => n.id === id);
-  const n = t.nodes[k];
-  if (!n) return t;
+/** The nodes below `id` (not `id` itself), in tree order. */
+function descendants(t: PathTree, id: string): Set<string> {
+  const out = new Set<string>();
+  for (const n of t.nodes) if (n.parent === id || out.has(n.parent)) out.add(n.id);
+  return out;
+}
+
+/**
+ * A copy of node `id` and everything below it, placed right after that subtree: another option for
+ * that gameweek and the ones after. Returns the tree and the copy's id.
+ */
+export function duplicate(t: PathTree, id: string): { tree: PathTree; id: string | null } {
+  const n = nodeOf(t, id);
+  if (!n) return { tree: t, id: null };
+  const below = descendants(t, id);
+  const next = idMaker(t);
+  const rename = new Map<string, string>([[id, next()]]);
+  for (const d of below) rename.set(d, next());
+  const copies = t.nodes
+    .filter((m) => m.id === id || below.has(m.id))
+    .map((m) => ({ ...m, id: rename.get(m.id) ?? m.id, parent: rename.get(m.parent) ?? m.parent }));
+  const last = t.nodes.reduce((k, m, i) => (m.id === id || below.has(m.id) ? i : k), 0);
   const nodes = [...t.nodes];
-  nodes.splice(k + 1, 0, { ...n, id: copyId });
-  return { ...t, nodes };
+  nodes.splice(last + 1, 0, ...copies);
+  return { tree: { ...t, nodes }, id: rename.get(id) ?? null };
 }
 
 /** Remove node `id` and everything planned on top of it. */
 export function removeNode(t: PathTree, id: string): PathTree {
   if (id === ROOT) return t;
-  const gone = new Set([id]);
-  let grew = true;
-  while (grew) {
-    grew = false;
-    for (const n of t.nodes)
-      if (!gone.has(n.id) && gone.has(n.parent)) {
-        gone.add(n.id);
-        grew = true;
-      }
-  }
+  const gone = descendants(t, id).add(id);
   return { ...t, nodes: t.nodes.filter((n) => !gone.has(n.id)) };
 }
 
-/** Put in `next` as node `id`'s team and carry its squad change into every node below it. */
+const sameSquad = (a: Draft, b: Draft) => {
+  const x = squadIds(a).sort((m, n) => m - n);
+  const y = squadIds(b).sort((m, n) => m - n);
+  return x.length === y.length && x.every((v, i) => v === y[i]);
+};
+
+/**
+ * Put in `next` as node `id`'s team. The same squad in another order is a lineup set by hand. A
+ * squad change carries into every node below and makes each node whose squad changed automatic.
+ */
 export function editNode(t: PathTree, id: string, next: Draft, positionOf: (id: number) => string): PathTree {
   const old = nodeOf(t, id);
   if (!old) return t;
+  if (sameSquad(old.draft, next)) return { ...t, nodes: t.nodes.map((n) => (n.id === id ? { ...n, draft: next, manual: true } : n)) };
   const changed = new Map<string, { before: Draft; after: Draft }>([[id, { before: old.draft, after: next }]]);
   // Parents come before their children in `nodes`, so one pass in order reaches every descendant.
   const nodes = t.nodes.map((n) => {
     const own = changed.get(n.id);
-    if (own) return { ...n, draft: own.after };
+    if (own) return { ...n, draft: own.after, manual: false };
     const up = changed.get(n.parent);
     if (!up) return n;
     const after = carryOnto(up.before, n.draft, up.after, positionOf);
+    if (sameSquad(n.draft, after)) return n;
     changed.set(n.id, { before: n.draft, after });
-    return { ...n, draft: after };
+    return { ...n, draft: after, manual: false };
   });
   return { ...t, nodes };
+}
+
+/** Go back to the best XI for node `id`. */
+export const resetLineup = (t: PathTree, id: string): PathTree => ({
+  ...t,
+  nodes: t.nodes.map((n) => (n.id === id ? { ...n, manual: false } : n)),
+});
+
+/**
+ * Give every automatic node with a full squad its best XI for its gameweek (depth − 1). Returns the
+ * same tree object when nothing changes.
+ */
+export function autoLineups(
+  t: PathTree,
+  positionOf: (id: number) => string,
+  xptsAt: (id: number, gwIdx: number) => number,
+): PathTree {
+  const nodes = t.nodes.map((n) => {
+    if (n.manual || emptySlots(n.draft) > 0) return n;
+    const k = depthOf(t, n.id) - 1;
+    const best = bestLineup(squadIds(n.draft), positionOf, (x) => xptsAt(x, k));
+    if (!best) return n;
+    const draft = draftFromLineup(best, positionOf);
+    return sameDraft(draft, n.draft) ? n : { ...n, draft };
+  });
+  return nodes.some((n, i) => n !== t.nodes[i]) ? { ...t, nodes } : t;
 }
 
 export interface Placed {
@@ -210,6 +288,7 @@ export function isPathTree(v: unknown): v is PathTree {
     const x = n as Partial<PathNode>;
     if (typeof x.id !== "string" || typeof x.parent !== "string" || seen.has(x.id) || !seen.has(x.parent) || !isDraft(x.draft))
       return false;
+    if (x.manual !== undefined && typeof x.manual !== "boolean") return false;
     seen.add(x.id);
   }
   return true;
