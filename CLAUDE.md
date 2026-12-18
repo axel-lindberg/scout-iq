@@ -196,7 +196,8 @@ cd frontend && npm run gen:api       # after changing an API response model
   Branch from here, Duplicate = the card and what follows). Each card plays its squad's best XI for
   its GW (`bestLineup`) unless its lineup was set by hand ("own XI", Use best XI to undo); a transfer
   carries into the cards after it and makes every card whose squad changed automatic again.
-  Delete (+ Undo) / Start over. Saved in localStorage for that squad, re-optimised on load (new
+  Delete (+ Undo) / Start over. Saved in localStorage for that squad and first GW (a new GW starts
+  a new tree: cards are GWs by depth), re-optimised on load (new
   predictions); independent of My team's saved plan.
 - Pitch GW arrows (‹ ›) step through the 5 predicted GWs; each GW has its own squad, lineup and
   armband (`plan.lineups[gw]`). A transfer in GW k carries into later GWs (`plan.carryForward`, which

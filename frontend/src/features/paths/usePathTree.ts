@@ -52,7 +52,7 @@ export function usePathTree({ team, players, gameweeks, rootDraft }: PathInputs)
   const fresh = () => auto(addChain({ root: rootDraft, nodes: [] }, ROOT, gameweeks.length).tree);
 
   const [tree, setTreeRaw] = useState<PathTree>(() => {
-    const saved = loadPaths(team.playerIds);
+    const saved = loadPaths(team.playerIds, gameweeks);
     return saved ? auto(saved) : fresh();
   });
   const setTree = (t: PathTree) => {
@@ -62,8 +62,8 @@ export function usePathTree({ team, players, gameweeks, rootDraft }: PathInputs)
   const [undo, setUndo] = useState<{ tree: PathTree; selected: string } | null>(null);
 
   useEffect(() => {
-    savePaths(team.playerIds, tree);
-  }, [team.playerIds, tree]);
+    savePaths(team.playerIds, gameweeks, tree);
+  }, [team.playerIds, gameweeks, tree]);
 
   const stats = treeStats(tree, team.bank, team.freeTransfers, xptsAt, priceOf);
   const { placed, rows } = layout(tree);
