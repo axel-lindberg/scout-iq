@@ -1,4 +1,5 @@
-import { screen, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
+import { queryKeys } from "../../api/queries";
 import { mockApi } from "../../test/mockApi";
 import { status } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
@@ -84,5 +85,31 @@ describe("paths page", () => {
     expect(within(graph).getByRole("button", { name: /^Add GW14–15 after GW13 \(Path A\)/ })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Undo" }));
     expect(cards()).toHaveLength(10);
+  });
+
+  it("starts a new tree when a gameweek finishes while the page is open", async () => {
+    window.localStorage.setItem("scout-iq.team", JSON.stringify(TEAM));
+    mockApi(api);
+    const { user, queryClient } = renderApp("/paths");
+    const graph = await screen.findByRole("group", { name: /Paths, one card per gameweek/ });
+    await user.click(screen.getByRole("button", { name: "Remove Semenyo" }));
+    await user.click(within(screen.getByRole("list", { name: "MIDs to buy" })).getByRole("button", { name: "Buy Mbeumo" }));
+    expect(within(graph).getByRole("button", { name: /^GW11, 56.2 points, Semenyo → Mbeumo/ })).toBeInTheDocument();
+
+    // /api/players refetches after GW11: the predictions now start at GW12.
+    const next = playerOptions();
+    next.gameweeks = next.gameweeks.map((g) => g + 1);
+    act(() => {
+      queryClient.setQueryData(queryKeys.players, next);
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: /^GW11,/ })).not.toBeInTheDocument();
+    });
+    const fresh = screen.getByRole("group", { name: /Paths, one card per gameweek/ });
+    expect(within(fresh).getByRole("button", { name: /^GW12, [\d.]+ points, no transfers/ })).toHaveAttribute("aria-pressed", "true");
+    expect(within(fresh).getAllByRole("button", { name: /^GW1\d,/ })).toHaveLength(5);
+    expect(within(fresh).queryByRole("button", { name: /Mbeumo/ })).not.toBeInTheDocument();
+    const stored = JSON.parse(window.localStorage.getItem("scout-iq.paths") ?? "{}") as { firstGw: number };
+    expect(stored.firstGw).toBe(12);
   });
 });

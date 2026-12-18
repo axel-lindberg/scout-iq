@@ -232,7 +232,9 @@ export function PathsPanel() {
   const rootDraft = draftFromLineup(fromBackend(original.data.lineup), (id) => pos.get(id) ?? "MID");
   return (
     <PathsBody
-      key={[...team.playerIds].sort((a, b) => a - b).join(",")}
+      // A new squad or new gameweeks (one finished while the page was open) loads or starts the
+      // tree for them; otherwise the old tree would be saved under the new first gameweek.
+      key={`${[...team.playerIds].sort((a, b) => a - b).join(",")}|${players.data.gameweeks.join(",")}`}
       team={team}
       players={players.data.players}
       gameweeks={players.data.gameweeks}
