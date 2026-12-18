@@ -91,7 +91,8 @@ My team: FPL entry endpoints (`fpl_api.fetch_entry_team`) or 15 hand-picked ids 
   `Planner` = `usePlan` (all planner state, no markup) + `Pitch` + `BuyList` + `parts.tsx` (stats,
   actions, transfer suggestions, weakest, squad table)).
 - `components/` (Card, Tooltip, AvailabilityBadge, `Shirt`, `Badge`; `ui/`: Segmented, Tag/FixtureTags,
-  SectionHead, SearchBox, TrendChart, MultiTrendChart), `lib/`: `shirts.ts` (the only shirt URL),
+  SectionHead, SearchBox, TrendChart, MultiTrendChart), `lib/`: `kits.ts` (our own drawn kits per team
+  `code`: colours, stripes, collar, trims; `Shirt` renders them as inline SVG),
   `badges.ts` (the only club-badge URL: PL square PNGs, not the uneven SVGs),
   `teamStore.ts` (loaded squad + saved plan with a squad/lineup per GW in localStorage; the chat sends
   the first GW's planned squad),
@@ -156,8 +157,10 @@ cd frontend && npm run gen:api       # after changing an API response model
 - API types: routes declare Pydantic response models; `npm run gen:api` writes `frontend/openapi.json`
   and `src/api/schema.gen.ts`; `test_committed_openapi_schema_is_current` fails if they are stale.
 - Frontend: TanStack Query for every call, Tailwind tokens from `styles.css`, accessible markup.
-- Shirts and club badges are Premier League-licensed images, hotlinked by team `code` (not id) via
-  `lib/shirts.ts` / `lib/badges.ts`; never commit them, and swap in own art there before hosting publicly.
+- Shirts are our own SVG drawings (`lib/kits.ts`, keyed by team `code`, not id): no crests, sponsors or
+  maker marks (three shoulder stripes become one band). A promoted club needs a kit there, else it gets
+  the plain grey shirt. Club badges are still Premier League images, hotlinked via `lib/badges.ts`;
+  never commit them, and swap in own art there before hosting publicly.
 
 ## Current status
 
@@ -277,3 +280,7 @@ cd frontend && npm run gen:api       # after changing an API response model
   goal difference, xG and clean-sheet chance from the same xG-based fixture strengths (`difficulty.py`;
   not the points model). Colours are percentiles of the shown fixtures. Predictions' fixture tags
   still use the ratings' fixed cut-offs.
+- 2026-12-18: Shirts drawn as our own SVGs (`lib/kits.ts` + `Shirt`) instead of hotlinked FPL kit
+  images, which are copyrighted. Each follows the club's 2026-27 home and goalkeeper kit: outline,
+  stripe layouts (centre colour, widths) and print positions measured from FPL's renders; collars,
+  trims and prints matched by eye. No logos, sponsors or maker marks (chevrons left out).
