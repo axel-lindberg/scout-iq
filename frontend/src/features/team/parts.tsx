@@ -6,6 +6,7 @@ import { Shirt } from "../../components/Shirt";
 import { Tag } from "../../components/ui/Tag";
 import { LEVEL_FILL } from "../../lib/difficulty";
 import { gradeCuts, gradeOf } from "../../lib/grade";
+import type { DraftView } from "./useDraftEditor";
 import { signed, type Plan } from "./usePlan";
 
 /** ‹ GW16 › with the previous/next buttons. */
@@ -176,7 +177,7 @@ export function Actions({ s, className = "" }: { s: Plan; className?: string }) 
 }
 
 /** What to do with the selected player (swap partners light up on the pitch); why a swap isn't allowed. */
-export function SelectionBar({ s }: { s: Plan }) {
+export function SelectionBar({ s }: { s: DraftView }) {
   const { selected, selSlot } = s;
   if (!selected || !selSlot) return null;
   return (

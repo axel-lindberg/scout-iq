@@ -1,5 +1,6 @@
 import {
   applyTransfer,
+  bestLineup,
   cannotBuy,
   carryForward,
   cannotSwap,
@@ -196,5 +197,14 @@ describe("plan", () => {
     const gw2b = fillAt(removeAt(d, { part: "xi", index: 8 }), { part: "xi", index: 8 }, 50);
     const again = carryForward([d, d, gw3], 1, gw2b, pos);
     expect(squadIds(again[2] ?? d).sort()).toEqual(squadIds(gw2b).sort());
+  });
+
+  it("picks the best XI like team.best_xi: every formation, captain and vice, reserve GK first on the bench", () => {
+    // DEF 5, MID 3 (24: 4), FWD 6 / 3.5 / 2.5: 5-3-2 is best; ties go to the lower id.
+    const x = (id: number) => (POS[id] === "DEF" ? 5 : id === 30 ? 6 : id === 31 ? 3.5 : id === 32 ? 2.5 : id === 24 ? 4 : 3);
+    const best = bestLineup(ORIGINAL, pos, x);
+    expect(best?.starters).toEqual([1, 10, 11, 12, 13, 14, 24, 20, 21, 30, 31]);
+    expect(best).toMatchObject({ captain: 30, vice: 10, bench: [2, 22, 23, 32] });
+    expect(bestLineup(ORIGINAL.slice(1), pos, x)).toBeNull(); // not a full squad
   });
 });

@@ -6,11 +6,11 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Shirt } from "../../components/Shirt";
 import { cannotBuy, slotAt } from "../../lib/plan";
-import type { Plan } from "./usePlan";
+import type { DraftView } from "./useDraftEditor";
 
 const norm = (s: string) => s.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
-export function BuyList({ s }: { s: Plan }) {
+export function BuyList({ s }: { s: DraftView }) {
   const id = useId();
   const slot = s.pickerSlot;
   const [search, setSearch] = useState("");
