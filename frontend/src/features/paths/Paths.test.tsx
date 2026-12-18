@@ -53,6 +53,10 @@ describe("paths page", () => {
     ]);
     expect(points()).toBe("56.2"); // and in GW13 Mbeumo (5.5) took the armband from Isak
 
+    // Every connector from the start to the selected card is highlighted, not only the last one.
+    await user.click(card(/^GW14,/));
+    expect(graph.querySelectorAll("path[data-on-path]")).toHaveLength(4);
+
     // Your own lineup in GW12 is kept (and marked) until you go back to the best XI.
     await user.click(card(/^GW12,/));
     await user.click(screen.getByRole("button", { name: "Make Raya captain" }));

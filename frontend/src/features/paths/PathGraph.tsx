@@ -4,7 +4,7 @@
  * path's total, and how far it is behind the best path over the same gameweeks.
  */
 import type { PathNode } from "../../lib/pathTree";
-import { ROOT } from "../../lib/pathTree";
+import { pathTo, ROOT } from "../../lib/pathTree";
 import type { PathsModel } from "./usePathTree";
 
 const W = 156;
@@ -132,6 +132,8 @@ export function PathGraph({ s }: { s: PathsModel }) {
   const width = x(cols - 1) + W;
   const height = y(s.rows - 1) + H;
   const at = new Map(s.placed.map((p) => [p.id, p]));
+  /** The connectors from the start to the selected card are drawn in the accent colour. */
+  const onPath = new Set(pathTo(s.tree, s.selectedId).map((n) => n.id));
   const ghosts = s.placed.filter((p) => s.isLeaf(p.id) && s.canAddAfter(p.id));
   const mid = (row: number) => y(row) + H / 2;
   const curve = (c1: number, r1: number, c2: number, r2: number) => {
@@ -154,14 +156,16 @@ export function PathGraph({ s }: { s: PathsModel }) {
       </div>
       <div className="relative" style={{ width, height }} role="group" aria-label="Paths, one card per gameweek">
         <svg className="pointer-events-none absolute inset-0" width={width} height={height} aria-hidden="true">
-          {s.tree.nodes.map((n) => {
+          {/* The selected path last, so no grey connector is drawn over it. */}
+          {[...s.tree.nodes.filter((n) => !onPath.has(n.id)), ...s.tree.nodes.filter((n) => onPath.has(n.id))].map((n) => {
             const a = at.get(n.parent);
             const b = at.get(n.id);
             if (!a || !b) return null;
-            const on = s.selectedId === n.id;
+            const on = onPath.has(n.id);
             return (
               <path
                 key={n.id}
+                data-on-path={on || undefined}
                 d={curve(a.col, a.row, b.col, b.row)}
                 fill="none"
                 stroke={on ? "var(--accent)" : "var(--border-btn)"}
