@@ -93,12 +93,11 @@ const WHITE = "#f4f4f2";
 const BLACK = "#1c1c1e";
 
 export const KITS: Record<number, ClubKits> = {
-  // Arsenal: red body, white raglan sleeves with a dark red band, red cuffs.
+  // Arsenal: red body, white sleeves with a dark red band, red cuffs.
   3: {
     home: {
       body: "#dc1a27",
       sleeves: WHITE,
-      raglan: WHITE,
       collar: { style: "crew", color: "#9b2335" },
       shoulder: { color: "#9b2335", width: 3 },
       cuff: "#c8102e",
