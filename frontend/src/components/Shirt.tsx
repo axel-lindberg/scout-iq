@@ -13,18 +13,38 @@ interface Props {
 // Geometry in a 110 x 145 box. The body's neckline depends on the collar.
 const NECK = { crew: "C66 16 44 16 40 6", v: "L55 21 L40 6", polo: "C66 13 44 13 40 6" } as const;
 const bodyPath = (collar: Collar["style"]) =>
-  `M40 6 L23 11 L26 47 L24 139 Q55 144 86 139 L84 47 L87 11 L70 6 ${NECK[collar]} Z`;
+  `M40 6 L23 11 C24.5 22 25.5 35 26 48 C27 80 26.5 110 24 139 Q55 144 86 139 C83.5 110 83 80 84 48 C84.5 35 85.5 22 87 11 L70 6 ${NECK[collar]} Z`;
+/** The right-hand copy of a left-hand path (absolute commands only: every number pair is x y). */
+function mirror(d: string): string {
+  let i = 0;
+  return d.replace(/-?\d+(\.\d+)?/g, (n) => (i++ % 2 === 0 ? String(Math.round((110 - Number(n)) * 100) / 100) : n));
+}
+const pair = (left: string): [string, string] => [left, mirror(left)];
+
+// Sleeves: a rounded shoulder; long sleeves taper from the armpit to a slightly curved cuff, leaving a
+// gap beside the body like an arm hanging a little away from it.
 const SLEEVES = {
-  short: ["M23 11 L9 18 L0 55 L18 63 L26 48 Z", "M87 11 L101 18 L110 55 L92 63 L84 48 Z"],
-  long: ["M23 11 L10 17 L3 50 L2 127 L15 129 L18 66 L26 47 Z", "M87 11 L100 17 L107 50 L108 127 L95 129 L92 66 L84 47 Z"],
+  short: pair("M23 11 C15 12.5 10 16 8 22 L0 55 L18 63 L26 48 C25.5 35 24.5 22 23 11 Z"),
+  long: pair("M23 11 C13 12.5 7 20 5.5 34 L2 124 Q8.5 127.5 15 127 C17 100 21 70 26 48 C25.5 35 24.5 22 23 11 Z"),
 } as const;
 /** Cuff band and its trim line, drawn along the sleeve's end and clipped to the sleeve. */
 const CUFF = {
-  short: { band: ["M-4.7 50.7 L24.3 63.6", "M114.7 50.7 L85.7 63.6"], trim: ["M-3.7 48.6 L25.2 61.5", "M113.7 48.6 L84.8 61.5"], width: 4 },
-  long: { band: ["M-2 124.3 L20 127.7", "M112 124.3 L90 127.7"], trim: ["M-2 121.4 L20 124.8", "M112 121.4 L90 124.8"], width: 5 },
+  short: { band: pair("M-4.7 50.7 L24.3 63.6"), trim: pair("M-3.7 48.6 L25.2 61.5"), width: 4 },
+  long: { band: pair("M-3.3 120.4 Q8.5 124.4 21.4 123.6"), trim: pair("M-2.7 117.4 Q8.5 121.4 22 120.6"), width: 5 },
 } as const;
-const SHOULDER = ["M43 9.5 L24 14.5 L12.5 20 L3.5 50", "M67 9.5 L86 14.5 L97.5 20 L106.5 50"];
-const SEAMS = { short: "M23 11 L26 48 M87 11 L84 48", long: "M23 11 L26 47 M87 11 L84 47" } as const;
+const SHOULDER = {
+  short: pair("M43 9.5 L24 14 C17 15 13 18 11 24 L3.5 52"),
+  long: pair("M43 9.5 L24 14 C15.5 15.5 10.5 22 9 34 L7 74"),
+} as const;
+const SEAMS = {
+  short: pair("M23 11 C24.5 22 25.5 35 26 48").join(" "),
+  long: pair("M23 11 C24.5 22 25.5 35 26 48").join(" "),
+} as const;
+const COLLAR_SHADOW = {
+  crew: "M40.5 9 C45 19 65 19 69.5 9",
+  v: "M40.5 9.5 L55 24.5 L69.5 9.5",
+  polo: "M45 21.5 L55 18.5 L65 21.5",
+} as const;
 const SIDE_PANELS = {
   both: ["M26 46 L34 52 L33 139.6 L24 139 Z", "M84 46 L76 52 L77 139.6 L86 139 Z"],
   right: ["M84.5 62 C79 90 76 118 79 140.5 L86 139 Z"],
@@ -204,7 +224,7 @@ function CollarShapes({ collar, body }: { collar: Collar; body: string }) {
       <>
         <path d="M40 6 C44 13 66 13 70 6 C62 2.5 48 2.5 40 6 Z" fill={inner} />
         <path d="M38 6.5 C46 0.8 64 0.8 72 6.5" fill="none" stroke={collar.color} strokeWidth="3" />
-        <rect x="53" y="11" width="4" height="15" rx="1" fill={collar.color} />
+        <rect x="53" y="11" width="4" height="11" rx="1" fill={collar.color} />
         <g fill={collar.color} stroke={collar.trim ?? "rgb(0 0 0 / 0.25)"} strokeWidth="0.8" strokeLinejoin="round">
           <path d="M38 5.5 C41 9 47 13 55 14.5 L54.5 18 L46 21 Z" />
           <path d="M72 5.5 C69 9 63 13 55 14.5 L55.5 18 L64 21 Z" />
@@ -252,13 +272,27 @@ function KitShapes({ kit, long, uid, seed }: { kit: Kit; long: boolean; uid: str
             <stop offset="1" stopColor={kit.fade} />
           </linearGradient>
         )}
-        <linearGradient id={`${uid}-shade`} x1="0" y1="0" x2="110" y2="0" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#000" stopOpacity="0.28" />
-          <stop offset="0.24" stopColor="#000" stopOpacity="0.04" />
-          <stop offset="0.42" stopColor="#fff" stopOpacity="0.1" />
-          <stop offset="0.62" stopColor="#fff" stopOpacity="0" />
-          <stop offset="0.78" stopColor="#000" stopOpacity="0.06" />
+        {/* Light: the body's sides and each sleeve's edges fall away, the upper chest catches light. */}
+        <linearGradient id={`${uid}-shade`}>
+          <stop offset="0" stopColor="#000" stopOpacity="0.3" />
+          <stop offset="0.16" stopColor="#000" stopOpacity="0.08" />
+          <stop offset="0.4" stopColor="#fff" stopOpacity="0.06" />
+          <stop offset="0.7" stopColor="#000" stopOpacity="0.02" />
+          <stop offset="0.86" stopColor="#000" stopOpacity="0.1" />
+          <stop offset="1" stopColor="#000" stopOpacity="0.32" />
+        </linearGradient>
+        <linearGradient id={`${uid}-arm`}>
+          <stop offset="0" stopColor="#000" stopOpacity="0.3" />
+          <stop offset="0.45" stopColor="#fff" stopOpacity="0.07" />
           <stop offset="1" stopColor="#000" stopOpacity="0.3" />
+        </linearGradient>
+        <radialGradient id={`${uid}-glow`} cx="0.42" cy="0.22" r="0.6">
+          <stop offset="0" stopColor="#fff" stopOpacity="0.14" />
+          <stop offset="1" stopColor="#fff" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id={`${uid}-hem`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0.75" stopColor="#000" stopOpacity="0" />
+          <stop offset="1" stopColor="#000" stopOpacity="0.16" />
         </linearGradient>
       </defs>
 
@@ -284,15 +318,22 @@ function KitShapes({ kit, long, uid, seed }: { kit: Kit; long: boolean; uid: str
       <g clipPath={`url(#${uid}-all)`}>
         {kit.shoulder && (
           <path
-            d={SHOULDER.join(" ")}
+            d={SHOULDER[kind].join(" ")}
             fill="none"
             stroke={kit.shoulder.color}
             strokeWidth={kit.shoulder.width ?? 3}
             strokeLinejoin="round"
           />
         )}
-        <rect width="110" height="145" fill={`url(#${uid}-shade)`} />
-        <path d={SEAMS[kind]} fill="none" stroke="rgb(0 0 0 / 0.22)" strokeWidth="0.9" />
+        <path d={body} fill={`url(#${uid}-shade)`} />
+        <path d={body} fill={`url(#${uid}-glow)`} />
+        <path d={body} fill={`url(#${uid}-hem)`} />
+        {sleeves.map((d) => (
+          <path key={d} d={d} fill={`url(#${uid}-arm)`} />
+        ))}
+        {/* The collar's shadow on the chest, and the seams. */}
+        <path d={COLLAR_SHADOW[kit.collar.style]} fill="none" stroke="rgb(0 0 0 / 0.14)" strokeWidth="2.4" />
+        <path d={SEAMS[kind]} fill="none" stroke="rgb(0 0 0 / 0.25)" strokeWidth="0.9" />
       </g>
 
       <CollarShapes collar={kit.collar} body={kit.body} />
