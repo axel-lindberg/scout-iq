@@ -1,14 +1,15 @@
 import { screen } from "@testing-library/react";
 import { json, mockApi } from "../../test/mockApi";
 import { predictions, status } from "../../test/fixtures";
-import { openChat, renderApp } from "../../test/render";
+import { renderApp } from "../../test/render";
 
 describe("header", () => {
   it("shows season, gameweek, data freshness and first kickoff", async () => {
-    mockApi({ "GET /api/status": status(), "GET /api/predictions": predictions() });
+    mockApi({ "GET /api/status": status({ updated_at: "2026-11-20T09:30:00+00:00" }), "GET /api/predictions": predictions() });
     renderApp();
     expect(await screen.findByText("2026-27 · Gameweek 11")).toBeInTheDocument();
-    expect(screen.getByText(/Data through GW 10 · first kickoff/)).toBeInTheDocument();
+    expect(screen.getByText("Updated after GW 10")).toHaveAttribute("title", expect.stringMatching(/^Predictions made .*20/));
+    expect(screen.getByText(/· first kickoff/)).toBeInTheDocument();
     const time = screen.getByText((_, el) => el?.tagName === "TIME");
     expect(time).toHaveAttribute("dateTime", "2026-11-22T12:30:00+00:00");
     expect(time.textContent).toMatch(/22/);
@@ -17,12 +18,10 @@ describe("header", () => {
 
   it("shows when the status call fails", async () => {
     mockApi({ "GET /api/status": json(500, { detail: "boom" }), "GET /api/predictions": predictions() });
-    const { user } = renderApp();
-    await openChat(user);
+    renderApp();
     expect(await screen.findByText("Couldn't reach the server")).toBeInTheDocument();
     expect(screen.getByText("boom")).toBeInTheDocument();
-    expect(screen.getByText(/Chat is unavailable/)).toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "Question" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Ask the scout" })).not.toBeInTheDocument();
   });
 });
 

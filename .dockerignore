@@ -1,0 +1,6 @@
+# The image needs only requirements-serve.txt and src/ (see Dockerfile).
+*
+!requirements-serve.txt
+!src/
+**/__pycache__
+**/*.pyc

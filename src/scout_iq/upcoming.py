@@ -20,16 +20,17 @@ import json
 import re
 from dataclasses import dataclass, field
 from functools import lru_cache
-from typing import Callable
+from typing import TYPE_CHECKING, Callable
 
-import lightgbm as lgb
 import numpy as np
 import pandas as pd
 
 from .data import RAW_DIR, ROOT, available_seasons, load_all
 from .difficulty import FixtureDifficulty, fixture_difficulty
 from .features import build_features
-from .model import SplitModel
+
+if TYPE_CHECKING:  # LightGBM is only imported to predict, so the API can read a snapshot without it
+    import lightgbm as lgb
 
 MODEL_PATH = ROOT / "models" / "lgbm.txt"
 META_PATH = ROOT / "models" / "lgbm_meta.json"
@@ -208,6 +209,9 @@ def fixture_chance(rows: pd.DataFrame, players: pd.DataFrame, first_gw: int) -> 
 @lru_cache(maxsize=1)
 def _model() -> tuple[Callable | lgb.Booster, list[str]]:
     """The saved model: one Booster, or a SplitModel (points without DEFCON + DEFCON classifier)."""
+    import lightgbm as lgb
+
+    from .model import SplitModel
     if not MODEL_PATH.exists():
         raise FileNotFoundError("No trained model. Run scripts/build_dataset.py and scripts/train_evaluate.py first.")
     meta = json.loads(META_PATH.read_text())
@@ -276,8 +280,7 @@ def predict_upcoming(season: str | None = None, horizon: int = HORIZON,
 
     rows = upcoming_features(history, fixtures, players, season, gameweeks)
     predict, features = model or _model()
-    if isinstance(predict, lgb.Booster):
-        predict = predict.predict
+    predict = getattr(predict, "predict", predict)  # a Booster, or already a function
     rows["xpts_fixture"] = predict(rows[features])
     rows["chance"] = fixture_chance(rows, players, gameweeks[0]).to_numpy()
 

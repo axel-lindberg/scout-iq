@@ -31,6 +31,37 @@ Hyperparameters are chosen on 2024-25 (`day2_grid.csv`). The DEFCON choice was m
 Data flow: FPL API (current season) / vaastav repo (past seasons) -> `data/raw/<season>/` (vaastav's
 CSV format) -> `features.py` -> LightGBM (`models/lgbm.txt`) -> `upcoming.py` (predictions for the
 next 5 gameweeks) -> `tools.py` / `agent.py` -> `api.py` (FastAPI) -> React app in `frontend/`.
+Deployed: `scripts/export_snapshot.py` writes those predictions to `snapshot/` (`snapshot.py`) and the API
+loads only that (`SCOUT_SNAPSHOT`), no `data/raw`, model or LightGBM; training happens in the update job.
+Google Cloud project `scoutiq-518319`, region `europe-north1`: Cloud Run service `scout-iq-api`
+(https://scout-iq-api-147381838345.europe-north1.run.app; image from `Dockerfile` = `src/` +
+`requirements-serve.txt`, SA `scout-iq-api`, 0-2 instances, 1 GiB, `SCOUT_AI=off`); bucket
+`scoutiq-518319-snapshots` (`latest/` + `snapshots/<time>-gw<n>/`) mounted read-only at `/snapshot`;
+images in Artifact Registry `scout-iq`. `.github/workflows/deploy.yml` builds and deploys on pushes to
+`main` (after its own pytest job) as SA `github-deploy` via Workload Identity Federation (pool `github`, provider `scout-iq`, which
+only accepts this repo's `main`). All IDs are in the workflow's `env:` (none are secrets).
+`.github/workflows/update.yml` (every 3 h + Run workflow, as SA `github-update`, bucket write only):
+`update_decide.py` (`update_plan.py`, stdlib) picks full (a GW finished and `data_checked` past the
+snapshot's, new season, no snapshot) / quick (snapshot >20 h old, or >2.5 h within 36 h of a deadline) /
+none; restores `state/state.tar.gz` (data/raw, FPL cache, last model), runs download (+ build +
+`--final-only`), export, `check_snapshot.py` (`validate_snapshot`: 600+ players, 5 GWs, no empty
+values, plausible xPts, never backwards), publishes to `snapshots/<time>-gw<n>/` (newest 5 kept) and
+`latest/`, meta.json last, then saves the state. The API's `SnapshotWatcher` rereads `latest/meta.json`
+on API requests at most every `SCOUT_RELOAD_SECONDS` (300) and swaps the data in (`_Data` in `api.py`).
+Frontend on Vercel (project `scout-iq-pink`, Root Directory `frontend`; production = `main` at
+https://scout-iq-pink.vercel.app, a preview per push): `frontend/vercel.json` rewrites `/api/*` to the
+Cloud Run URL (so no CORS) and everything else to `index.html`; Node from `package.json` engines (24.x);
+Vercel Web Analytics via `<Analytics />` in `main.tsx`.
+Accounts: Supabase project `fhqmnrbuildmsisrundm` (EU). Browser: supabase-js (`lib/supabase.ts`, PKCE),
+URL + publishable key in `frontend/.env.production` (public by design; `npm run dev` and tests have no
+accounts, so every page is open). `features/auth/`: `session.ts` (`useAuth`, signing out clears the saved
+team), `AuthPages.tsx` (Google only: `/sign-in`, `RequireAuth` on My team + Paths, header `AccountLink`),
+`profile.ts` (`profiles.fpl_team_id`: saved on load by ID, auto-loaded when no team is loaded). `apiFetch`
+sends `Authorization: Bearer`. API: `auth.py` checks the token against the project's JWKS (ES256) on
+`/api/team/analyze` when `SUPABASE_URL` + `SUPABASE_ANON_KEY` are set (else open), and inserts one
+`events` row per analysis with the user's own token (no service_role key anywhere). Tables + row-level
+security: `supabase/migrations/0001_profiles_and_events.sql` (run in the SQL editor; usage queries at
+its end). The update job pings Supabase so the free project isn't paused.
 Fixture difficulty: played matches' xG -> `difficulty.py` (inside `predict_upcoming`) -> `/api/fixtures`.
 My team: FPL entry endpoints (`fpl_api.fetch_entry_team`) or 15 hand-picked ids -> `team.py`
 (per-GW xPts from `Upcoming.by_gw`) -> `POST /api/team/analyze` and the agent's `analyze_my_team`.
@@ -71,6 +102,11 @@ My team: FPL entry endpoints (`fpl_api.fetch_entry_team`) or 15 hand-picked ids 
   `analyze_squad` also returns the best XI for every GW (`lineups`, used by the pitch's GW arrows).
   `perfect_squad`: the best legal 15 of all players for one GW, an exact integer programme (scipy
   `milp`/HiGHS, ~0.2 s, cached per GW and budget in `tools.py`); returned as `perfect_teams`.
+- `snapshot.py`: `write_snapshot` / `read_snapshot`: `Upcoming`'s 3 tables as parquet + `fixtures.json`
+  (the `/api/fixtures` payload) + `model.json` (model card from `results/`, settings from `lgbm_meta.json`)
+  + `meta.json` (written last; `created_at` = `/api/status` `updated_at`; SHA-256 of every other file,
+  so `read_snapshot` refuses a mixed or half-uploaded snapshot). Written to `.tmp` and swapped in.
+  `upcoming.py` imports LightGBM only inside `_model()`, so `api.py` imports without it (tested).
 - `news.py`: RAG over injury news (OpenAI embeddings, cosine similarity, cached index).
 - `tools.py`: the agent's tools and their JSON schemas (`horizon`, `rank_by`, `analyze_my_team`);
   strict name matching; `analyze_team()` shared by the API and the agent.
@@ -78,6 +114,7 @@ My team: FPL entry endpoints (`fpl_api.fetch_entry_team`) or 15 hand-picked ids 
   system note when the user's squad changes and passes it to `analyze_my_team`.
 - `api.py`: FastAPI routes + Pydantic response models; serves `frontend/dist/`. Stateless except chat
   sessions: `/api/team/analyze` takes `team_id` or `player_ids` each time; `/api/players`, `/api/fixtures`.
+  `SCOUT_AI=off` (`ai_enabled()`) skips OpenAI and leaves the chat/news routes out (`ai_routes=False`).
 
 `frontend/src/`
 - `api/`: `client.ts` (fetch + ApiError), `endpoints.ts` (one function per route), `queries.ts`
@@ -86,7 +123,8 @@ My team: FPL entry endpoints (`fpl_api.fetch_entry_team`) or 15 hand-picked ids 
 - `pages/`: `ScoutPage` (predictions + chat), `MyTeamPage` (team + chat), `PathsPage`, `FixturesPage`, `NotFoundPage`.
 - `features/`: `predictions/` (ranked list + player card: `PlayerRow`, `PlayerDetail`, `Filters`,
   `usePredictionsState`, client-side name `search.ts` over `/api/players`), `compare/`, `chat/`
-  (`ChatPanel` inside `ChatLauncher`, a round button bottom right on Predictions and My team),
+  (`ChatPanel` inside `ChatLauncher`, a round button bottom right on Predictions and My team,
+  shown only when `/api/status` says `chat_available`),
   `fixtures/` (`FixturesPanel` table, `TeamPicker` dropdown, `useFixturesView` = data + URL state), `status/`, `team/` (`MyTeamPanel`: load by ID or `SquadBuilder`;
   `Planner` = `usePlan` (all planner state, no markup) + `Pitch` + `BuyList` + `parts.tsx` (stats,
   actions, transfer suggestions, weakest, squad table); `useDraftEditor` = pitch editing (select/swap,
@@ -117,12 +155,14 @@ My team: FPL entry endpoints (`fpl_api.fetch_entry_team`) or 15 hand-picked ids 
 
 ```bash
 source .venv/bin/activate && pip install -r requirements.txt     # setup (Python 3.10+)
+                                     # requirements-serve.txt = API only (no openai/langsmith/matplotlib)
 cd frontend && npm ci                                            # setup (Node 24, see .nvmrc)
 python scripts/download_data.py      # past seasons + current season
 python scripts/update.py             # weekly, after a gameweek finishes: download, rebuild, retrain
 python scripts/update.py --quick     # prices, status and news only
 python scripts/build_dataset.py      # -> data/processed/features.parquet (evaluate_baseline.py: baselines)
 python scripts/train_evaluate.py     # tune, walk-forward, save model -> results/day2_*, models/
+python scripts/train_evaluate.py --final-only   # refit models/ with lgbm_meta.json's settings (~5 s, no results/)
 python scripts/train_evaluate.py --experiment NAME   # writes results/experiments/NAME/, model untouched
 python scripts/train_evaluate.py --venue none --experiment NAME   # feature-set variants (--ownership too)
 python scripts/train_evaluate.py --defcon off --experiment NAME   # DEFCON: off | features | split (default)
@@ -130,10 +170,29 @@ python scripts/train_evaluate.py --test-season 2026-27 --seed 1 --experiment NAM
 python scripts/train_evaluate.py --priors blend --prior-matches 3 --experiment NAME   # priors: off | raw | blend
 python scripts/compare_runs.py results/experiments/A results/experiments/B   # A - B with 95% interval (--gw 1-8)
 python scripts/serve.py              # API (+ built app) on :8000; reads data once at startup
+SCOUT_AI=off python scripts/serve.py # no agent or news; /api/chat and /api/news 404 (the deployed build)
+python scripts/export_snapshot.py    # predictions -> snapshot/ (gitignored), ~40 s
+SCOUT_SNAPSHOT=snapshot SCOUT_AI=off python scripts/serve.py   # as deployed: starts in ~1 s from snapshot/ only
+python3 scripts/update_decide.py --meta snapshot/meta.json   # what the update job would do now
+python scripts/check_snapshot.py snapshot [--previous live_meta.json]   # the job's pre-publish check
+docker build -t scout-iq-api . && docker run -p 8080:8080 -v "$PWD/snapshot:/snapshot/latest:ro" scout-iq-api
+# roll back: copy a dated snapshot into latest/, meta.json last (the API reloads within ~5 min)
+gcloud storage cp gs://scoutiq-518319-snapshots/snapshots/ID/{*.parquet,fixtures.json,model.json} gs://scoutiq-518319-snapshots/latest/ \
+  && gcloud storage cp gs://scoutiq-518319-snapshots/snapshots/ID/meta.json gs://scoutiq-518319-snapshots/latest/
 cd frontend && npm run dev           # dev UI on :5173, proxies /api to :8000
 pytest -q                            # backend tests, no network or API key
 cd frontend && npm run typecheck && npm run lint && npm run test && npm run build   # build -> dist/
 cd frontend && npm run gen:api       # after changing an API response model
+```
+
+First deploy (the workflow then only swaps the image; rerun this to change settings):
+```bash
+gcloud run deploy scout-iq-api --region europe-north1 --image europe-north1-docker.pkg.dev/scoutiq-518319/scout-iq/api:TAG \
+  --service-account scout-iq-api@scoutiq-518319.iam.gserviceaccount.com --min-instances 0 --max-instances 2 \
+  --memory 1Gi --cpu 1 --concurrency 40 --timeout 60 --execution-environment gen2 --allow-unauthenticated \
+  --add-volume name=snapshots,type=cloud-storage,bucket=scoutiq-518319-snapshots,readonly=true \
+  --add-volume-mount volume=snapshots,mount-path=/snapshot \
+  --update-env-vars SUPABASE_URL=https://fhqmnrbuildmsisrundm.supabase.co,SUPABASE_ANON_KEY=<publishable key>
 ```
 
 ## Rules that must not break
@@ -168,6 +227,16 @@ cd frontend && npm run gen:api       # after changing an API response model
 
 ## Current status
 
+- **Deployment** (branch `deployment`, plan in `scout-iq deployment plan.md`): phases 1-2 done (AI off
+  with `SCOUT_AI=off`; `requirements-serve.txt` without LightGBM; API from a snapshot; `--final-only`;
+  header "Updated after GW n"). Phase 3: API live on Cloud Run (2026-12-20; status/predictions ~0.2-0.5 s,
+  team analysis ~3-4 s). Phase 4 (2026-12-20): update job written and dry-run locally (full from nothing
+  ~3 min, quick ~40 s + install); live API reloaded an uploaded snapshot in ~4 min with no redeploy.
+  Neither workflow has run on GitHub yet (they only run from `main`): the first run also tells whether
+  FPL answers GitHub's servers. Phase 5: Vercel project imported (2026-12-20); production needs the
+  release to `main` for `vercel.json`. Phase 6 (2026-12-20): accounts code done and tested; Supabase
+  dashboard setup (tables, redirect URLs, Google provider) is Axel's. Privacy page moved here from phase 7
+  (Google's consent screen needs its address); it still lacks a contact address and Delete account.
 - **Frontend redesign done and merged into `development`** (PR #13 + follow-ups), built on `design/predictions-exploration` (from
   `development`); tag `pre-redesign-baseline` = the original UI. Predictions is done (2026-12-17): top 20
   list with shirts + player card (xPts, 5-GW trend, fixtures), name search, header logo "ScoutIQ".
@@ -306,3 +375,26 @@ cd frontend && npm run gen:api       # after changing an API response model
   for-line copy of `team.best_xi` (same pool xPts from `/api/players`, same formation order and id
   tie-breaks; checked against Python in `plan.test.ts`'s case). Asking `team.py` per squad would lag
   behind every transfer across many cards. My team still takes its best XI from `team.py`.
+- 2026-12-20: Deployed API serves a snapshot (`snapshot.py`) instead of predicting at startup: starts in
+  ~1 s without `data/raw`, the model or LightGBM. Checked equal to the live build on every endpoint (real
+  data, incl. team analysis). `--final-only` refits with the saved settings and reproduced the full run's
+  model files byte for byte. `SCOUT_SNAPSHOT` is a folder path; on Cloud Run the bucket is to be mounted
+  as a volume, so the API needs no Cloud Storage client.
+- 2026-12-20: Cloud Run reads the snapshot through a read-only Cloud Storage volume mount, not a storage
+  client, and the bucket stays private (only SA `scout-iq-api` reads it). Deploy IDs live in the
+  workflow, not GitHub variables: they aren't secrets, and Workload Identity Federation (main only)
+  replaces any key file.
+- 2026-12-20: Update job state (data/raw, FPL download cache, last model) is one tarball in the bucket,
+  not git or an Actions cache: quick updates need the season's match data and model, and the cache
+  keeps a full update to the ~700 player histories once per gameweek. Hyperparameters still come from
+  git (`lgbm_meta.json`); only weights live in the bucket. The job runs every 3 h and decides itself
+  (stdlib check first), instead of several cron lines. The API checks for a new snapshot on requests,
+  not a background thread: Cloud Run gives no CPU between requests.
+- 2026-12-20: Sign-in tokens are checked in the API against Supabase's public keys (PyJWT + JWKS,
+  asymmetric algorithms only), not by calling Supabase per request. Usage events are written by the API
+  with the user's own token under row-level security, so no Supabase secret exists in any service.
+  Only `/api/team/analyze` needs an account: the planner and Paths compute in the browser, and
+  predictions, compare and fixtures stay open.
+- 2026-12-20: Google is the only sign-in, by Axel's choice: email + password needs an email service
+  (Supabase's built-in one only reaches the project team) for confirmations and resets. Supabase's
+  Email provider is to be turned off. Add email sign-up later with a domain + SMTP (e.g. Resend).

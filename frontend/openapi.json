@@ -1302,6 +1302,18 @@
           "season": {
             "title": "Season",
             "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ISO 8601: when these predictions were made",
+            "title": "Updated At"
           }
         },
         "required": [

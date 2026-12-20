@@ -1,8 +1,10 @@
 import type { RouteObject } from "react-router";
+import { RequireAuth, SignInPage } from "../features/auth/AuthPages";
 import { FixturesPage } from "../pages/FixturesPage";
 import { MyTeamPage } from "../pages/MyTeamPage";
 import { NotFoundPage } from "../pages/NotFoundPage";
 import { PathsPage } from "../pages/PathsPage";
+import { PrivacyPage } from "../pages/PrivacyPage";
 import { ScoutPage } from "../pages/ScoutPage";
 import { Layout } from "./Layout";
 
@@ -16,9 +18,25 @@ export const routes: RouteObject[] = [
     element: <Layout />,
     children: [
       { index: true, element: <ScoutPage /> },
-      { path: "my-team", element: <MyTeamPage /> },
-      { path: "paths", element: <PathsPage /> },
+      {
+        path: "my-team",
+        element: (
+          <RequireAuth page="My team">
+            <MyTeamPage />
+          </RequireAuth>
+        ),
+      },
+      {
+        path: "paths",
+        element: (
+          <RequireAuth page="Paths">
+            <PathsPage />
+          </RequireAuth>
+        ),
+      },
       { path: "fixtures", element: <FixturesPage /> },
+      { path: "sign-in", element: <SignInPage /> },
+      { path: "privacy", element: <PrivacyPage /> },
       { path: "*", element: <NotFoundPage /> },
     ],
   },

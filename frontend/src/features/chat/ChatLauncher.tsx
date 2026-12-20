@@ -1,14 +1,17 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { useStatus } from "../../api/queries";
 import { ChatPanel } from "./ChatPanel";
 
 /**
  * The scout chat as a round button in the bottom-right corner. It opens a panel above the button
  * (full screen on phones). The panel stays mounted while closed, so the conversation is kept.
+ * Hidden entirely unless the server says chat is available (the deployed build has no AI).
  */
 export function ChatLauncher({ suggestions }: { suggestions?: readonly string[] }) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const panelId = useId();
+  const status = useStatus();
 
   const close = () => {
     setOpen(false);
@@ -28,6 +31,8 @@ export function ChatLauncher({ suggestions }: { suggestions?: readonly string[] 
       window.removeEventListener("keydown", onKey);
     };
   }, [open]);
+
+  if (status.data?.chat_available !== true) return null;
 
   return (
     <>

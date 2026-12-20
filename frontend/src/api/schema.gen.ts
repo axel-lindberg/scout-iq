@@ -676,6 +676,11 @@ export interface components {
             news_available: boolean;
             /** Season */
             season: string;
+            /**
+             * Updated At
+             * @description ISO 8601: when these predictions were made
+             */
+            updated_at?: string | null;
         };
         /** TeamAnalysis */
         TeamAnalysis: {

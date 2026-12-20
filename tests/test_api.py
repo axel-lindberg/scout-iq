@@ -90,10 +90,14 @@ def test_predictions_rows_keep_their_shape():
 
 def test_empty_model_card_stays_empty(monkeypatch):
     import scout_iq.api as api
-    monkeypatch.setattr(api, "_model_card", lambda: {})
+    monkeypatch.setattr(api, "results_model_card", lambda: {})
     up = _upcoming()
     s = TestClient(api.create_app(up, ScoutTools(up), None)).get("/api/status").json()
     assert s["model_card"] == {} and s["chat_available"] is False
+    assert s["updated_at"] is None
+    s = TestClient(api.create_app(up, ScoutTools(up), None, model_card={}, updated_at="2026-11-20T09:30:00+00:00")
+                   ).get("/api/status").json()
+    assert s["model_card"] == {} and s["updated_at"] == "2026-11-20T09:30:00+00:00"
 
 
 def test_openapi_describes_every_response():
@@ -350,3 +354,25 @@ def test_fixtures_without_ratings_is_empty_not_an_error():
     c = _client()
     body = c.get("/api/fixtures").json()
     assert body["teams"] == [] and body["gameweeks"] == []
+
+
+def test_ai_routes_off_leaves_chat_and_news_out():
+    up = _upcoming()
+    c = TestClient(create_app(up, ScoutTools(up), None, ai_routes=False))
+    assert c.get("/api/status").json()["chat_available"] is False
+    assert c.post("/api/chat", json={"message": "hi"}).status_code == 404
+    assert c.get("/api/news", params={"q": "injury"}).status_code == 404
+    assert c.get("/api/predictions").status_code == 200
+    paths = c.get("/openapi.json").json()["paths"]
+    assert "/api/chat" not in paths and "/api/news" not in paths
+
+
+def test_ai_enabled_reads_scout_ai(monkeypatch):
+    from scout_iq.api import ai_enabled
+    monkeypatch.delenv("SCOUT_AI", raising=False)
+    assert ai_enabled()
+    for off in ("off", "OFF", "0", "false"):
+        monkeypatch.setenv("SCOUT_AI", off)
+        assert not ai_enabled()
+    monkeypatch.setenv("SCOUT_AI", "on")
+    assert ai_enabled()

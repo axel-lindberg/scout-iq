@@ -7,6 +7,7 @@ import "@fontsource/ibm-plex-mono/500.css";
 import "./styles.css";
 
 import { QueryClientProvider } from "@tanstack/react-query";
+import { Analytics } from "@vercel/analytics/react";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createBrowserRouter, RouterProvider } from "react-router";
@@ -21,5 +22,7 @@ createRoot(root).render(
     <QueryClientProvider client={createQueryClient()}>
       <RouterProvider router={createBrowserRouter(routes)} />
     </QueryClientProvider>
+    {/* Vercel Web Analytics: page views without cookies; does nothing off Vercel. */}
+    <Analytics />
   </StrictMode>,
 );

@@ -8,6 +8,7 @@ export interface Call {
   method: string;
   url: URL;
   body: unknown;
+  headers: Headers;
 }
 
 type Body = Record<string, unknown> | unknown[]; // a JSON body (plain objects only, so it can't be a function)
@@ -26,6 +27,7 @@ export function mockApi(routes: Record<string, Handler>) {
       method: init?.method ?? "GET",
       url: new URL(href, "http://localhost"),
       body: typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : undefined,
+      headers: new Headers(init?.headers),
     };
     calls.push(call);
     const handler = routes[`${call.method} ${call.url.pathname}`];

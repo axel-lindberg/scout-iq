@@ -93,23 +93,15 @@ describe("chat", () => {
     expect(send()).toBeEnabled(); // and the chat still works afterwards
   });
 
-  it("is disabled, with instructions, when the server has no OpenAI key", async () => {
+  it("has no chat button when the server has no chat (the deployed build)", async () => {
     const api = mockApi({ "GET /api/status": status({ chat_available: false }), "GET /api/predictions": predictions() });
-    const { user } = renderApp();
-    await openChat(user);
-    expect(await within(log()).findByText(/Chat is off: add/)).toHaveTextContent(
-      "Chat is off: add OPENAI_API_KEY to .env and restart the server.",
-    );
-    expect(input()).toBeDisabled();
-    expect(send()).toBeDisabled();
-    for (const q of ["Who should I captain?", "Best defenders under £5m?", "Any Arsenal injuries?"]) {
-      expect(screen.getByRole("button", { name: q })).toBeDisabled();
-    }
-    await user.click(screen.getByRole("button", { name: "Who should I captain?" }));
+    renderApp();
     await waitFor(() => {
-      expect(api.callsTo("/api/chat")).toHaveLength(0);
+      expect(api.callsTo("/api/status")).toHaveLength(1);
     });
-    expect(screen.queryByText(/Ask me about captains/)).not.toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1 })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ask the scout" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Ask the scout" })).not.toBeInTheDocument();
   });
 
   it("opens from the corner, focuses the question, keeps the conversation and closes with Escape", async () => {

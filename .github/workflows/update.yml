@@ -1,0 +1,155 @@
+name: Update predictions
+
+# Every 3 hours: decide (scripts/update_decide.py) between
+#   full   a new gameweek is finished and checked: download, build features, refit (--final-only), export
+#   quick  prices, availability and news only, with the model from the last full update
+#   none   nothing to do (a no-op run installs nothing and takes seconds)
+# The new snapshot is checked (scripts/check_snapshot.py) before it is uploaded: a failed check keeps
+# the live one and fails the job, which GitHub emails about. The API picks up latest/ within minutes.
+#
+# Never commits to git. Everything the job keeps between runs lives in the bucket:
+#   latest/                  the live snapshot (meta.json uploaded last)
+#   snapshots/<time>-gw<n>/  the last 5, for rollback: copy one into latest/ (meta.json last)
+#   state/state.tar.gz       data/raw, the FPL download cache and the last trained model
+# Schedules always run main's code, and the Google sign-in only accepts main.
+
+on:
+  schedule:
+    - cron: "17 */3 * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "auto = decide as the schedule does"
+        type: choice
+        options: [auto, quick, full]
+        default: auto
+
+permissions:
+  contents: read
+  id-token: write   # for the Google sign-in token
+
+concurrency:
+  group: update-predictions
+  cancel-in-progress: false
+
+env:
+  BUCKET: scoutiq-518319-snapshots
+  WIF_PROVIDER: projects/147381838345/locations/global/workloadIdentityPools/github/providers/scout-iq
+  UPDATE_SA: github-update@scoutiq-518319.iam.gserviceaccount.com
+  SUPABASE_URL: https://fhqmnrbuildmsisrundm.supabase.co
+  SUPABASE_ANON_KEY: sb_publishable_G4HPDmP-eQjHA1rDXzp6Og_wuHw0T65   # public by design
+
+jobs:
+  update:
+    name: Update the prediction snapshot
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.UPDATE_SA }}
+
+      - uses: google-github-actions/setup-gcloud@v3
+
+      # Supabase pauses a free project after a week without database activity: a query keeps it awake.
+      # The public key isn't allowed to read profiles, so 401 (permission denied, from the database
+      # itself) is the expected answer; only no answer at all is worth a warning.
+      - name: Keep Supabase awake
+        continue-on-error: true
+        run: |
+          code=$(curl --silent --max-time 20 -o /dev/null -w '%{http_code}' \
+            -H "apikey: $SUPABASE_ANON_KEY" "$SUPABASE_URL/rest/v1/profiles?select=id&limit=1")
+          echo "Supabase answered $code"
+          case "$code" in 200|401) ;; *) echo "::warning::Supabase didn't answer as expected ($code)"; exit 1 ;; esac
+
+      - name: Read the live snapshot and saved state
+        id: state
+        run: |
+          mkdir -p work
+          gcloud storage cp "gs://$BUCKET/latest/meta.json" work/live_meta.json || echo "No live snapshot yet"
+          if gcloud storage cp "gs://$BUCKET/state/state.tar.gz" work/state.tar.gz; then
+            echo "saved=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No saved state: starting from scratch"
+            echo "saved=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Decide
+        id: plan
+        run: |
+          force="${{ inputs.mode }}"
+          # A quick update reuses the saved match data and model: without them it must be a full one.
+          if [ "${{ steps.state.outputs.saved }}" != "true" ] && [ "$force" = "quick" ]; then force=full; fi
+          python3 scripts/update_decide.py --meta work/live_meta.json --force "$force"
+          if [ "${{ steps.state.outputs.saved }}" != "true" ] && grep -q '^mode=quick$' "$GITHUB_OUTPUT"; then
+            echo "mode=full" >> "$GITHUB_OUTPUT"   # the last value wins
+            echo "full: nothing saved yet, so a quick update can't run"
+          fi
+
+      - if: steps.plan.outputs.mode != 'none'
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.10"
+          cache: pip
+
+      - if: steps.plan.outputs.mode != 'none'
+        run: pip install -r requirements.txt
+
+      - name: Restore the saved state
+        if: steps.plan.outputs.mode != 'none' && steps.state.outputs.saved == 'true'
+        run: |
+          mkdir -p work/state data
+          tar -xzf work/state.tar.gz -C work/state
+          cp -r work/state/data/raw data/
+          mkdir -p data/cache && cp -r work/state/data/cache/fpl_api data/cache/
+          if [ "${{ steps.plan.outputs.mode }}" = "quick" ]; then
+            cp work/state/models/* models/    # the last trained model (a full update trains its own)
+          fi
+
+      - name: Quick update (prices, availability, news)
+        if: steps.plan.outputs.mode == 'quick'
+        run: python scripts/download_data.py --quick
+
+      - name: Full update (download, build, refit)
+        if: steps.plan.outputs.mode == 'full'
+        run: |
+          python scripts/download_data.py
+          python scripts/build_dataset.py
+          python scripts/train_evaluate.py --final-only
+
+      - name: Export and check the snapshot
+        if: steps.plan.outputs.mode != 'none'
+        run: |
+          python scripts/export_snapshot.py --out work/snapshot
+          python scripts/check_snapshot.py work/snapshot --previous work/live_meta.json
+
+      - name: Publish (dated copy, then latest/; meta.json last in each)
+        if: steps.plan.outputs.mode != 'none'
+        run: |
+          id=$(python -c "import json; m = json.load(open('work/snapshot/meta.json')); print(m['created_at'][:16].replace('-', '').replace(':', '') + '-gw' + str(m['data_through_gw']))")
+          data="work/snapshot/predictions.parquet work/snapshot/by_gw.parquet work/snapshot/players.parquet work/snapshot/fixtures.json work/snapshot/model.json"
+          for dest in "snapshots/$id" latest; do
+            gcloud storage cp $data "gs://$BUCKET/$dest/"
+            gcloud storage cp work/snapshot/meta.json "gs://$BUCKET/$dest/"
+          done
+          echo "Published $id"
+          # Keep the 5 newest dated snapshots.
+          gcloud storage ls "gs://$BUCKET/snapshots/" | sort | head -n -5 | while read -r old; do
+            echo "Removing $old"; gcloud storage rm -r "$old"
+          done
+
+      - name: Save the state for the next run
+        if: steps.plan.outputs.mode != 'none'
+        run: |
+          tar -czf work/state.tar.gz data/raw data/cache/fpl_api models/lgbm.txt models/lgbm_meta.json \
+            $( [ -f models/lgbm_defcon.txt ] && echo models/lgbm_defcon.txt )
+          gcloud storage cp work/state.tar.gz "gs://$BUCKET/state/state.tar.gz"
+
+      - name: Summary
+        if: always()
+        run: |
+          echo "### ${{ steps.plan.outputs.mode }}: ${{ steps.plan.outputs.reason }}" >> "$GITHUB_STEP_SUMMARY"
+          [ -f work/snapshot/meta.json ] && { echo '```json'; cat work/snapshot/meta.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY" || true

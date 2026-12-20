@@ -25,6 +25,7 @@ export function status(overrides: Partial<Status> = {}): Status {
     gameweek: 11,
     first_kickoff: "2026-11-22T12:30:00+00:00",
     data_through_gw: 10,
+    updated_at: null,
     horizon_gameweeks: GAMEWEEKS,
     chat_available: true,
     news_available: true,
