@@ -361,8 +361,12 @@ def _frontend_file(dist: Path, path: str) -> Response:
 def create_app(upcoming: Upcoming, tools: ScoutTools,
                agent_factory: Callable[[], object] | None,
                frontend_dist: Path = FRONTEND_DIST,
-               fpl_client: object | None = None) -> FastAPI:
-    """fpl_client: anything with .get(path) -> JSON (default: the real FPL API), for loading teams."""
+               fpl_client: object | None = None,
+               ai_routes: bool = True) -> FastAPI:
+    """fpl_client: anything with .get(path) -> JSON (default: the real FPL API), for loading teams.
+
+    ai_routes=False leaves /api/chat and /api/news out entirely (404), for the deployed build.
+    """
     app = FastAPI(title="scout-iq", version="1.0")
     sessions: dict[str, object] = {}
     card = _model_card()
@@ -404,28 +408,29 @@ def create_app(upcoming: Upcoming, tools: ScoutTools,
                 horizon: int = Query(1, ge=1, le=HORIZON)):
         return tools.compare_players(names, horizon)
 
-    @app.get("/api/news")
-    def news(q: str = Query(..., min_length=2), top_k: int = Query(5, ge=1, le=10)):
-        if tools.news is None:
-            raise HTTPException(503, "News search needs OPENAI_API_KEY.")
-        return tools.get_news(q, top_k)
+    if ai_routes:
+        @app.get("/api/news")
+        def news(q: str = Query(..., min_length=2), top_k: int = Query(5, ge=1, le=10)):
+            if tools.news is None:
+                raise HTTPException(503, "News search needs OPENAI_API_KEY.")
+            return tools.get_news(q, top_k)
 
-    @app.post("/api/chat", response_model=ChatResponse)
-    def chat(req: ChatRequest):
-        if agent_factory is None:
-            raise HTTPException(503, "Chat needs OPENAI_API_KEY in .env.")
-        sid = req.session_id if req.session_id in sessions else uuid.uuid4().hex
-        if sid not in sessions:
-            if len(sessions) >= MAX_SESSIONS:          # simple cap: forget the oldest conversation
-                sessions.pop(next(iter(sessions)))
-            sessions[sid] = agent_factory()
-        agent = sessions[sid]
-        team = req.team.model_dump() if req.team else None
-        try:
-            answer = agent.ask(req.message, team=team)
-        except Exception as e:                          # OpenAI down, bad key, rate limit...
-            raise HTTPException(502, f"The language model call failed: {type(e).__name__}") from e
-        return ChatResponse(session_id=sid, answer=answer, tools=agent.trace)
+        @app.post("/api/chat", response_model=ChatResponse)
+        def chat(req: ChatRequest):
+            if agent_factory is None:
+                raise HTTPException(503, "Chat needs OPENAI_API_KEY in .env.")
+            sid = req.session_id if req.session_id in sessions else uuid.uuid4().hex
+            if sid not in sessions:
+                if len(sessions) >= MAX_SESSIONS:          # simple cap: forget the oldest conversation
+                    sessions.pop(next(iter(sessions)))
+                sessions[sid] = agent_factory()
+            agent = sessions[sid]
+            team = req.team.model_dump() if req.team else None
+            try:
+                answer = agent.ask(req.message, team=team)
+            except Exception as e:                          # OpenAI down, bad key, rate limit...
+                raise HTTPException(502, f"The language model call failed: {type(e).__name__}") from e
+            return ChatResponse(session_id=sid, answer=answer, tools=agent.trace)
 
     fixtures_payload = difficulty_records(getattr(upcoming, "difficulty", None))   # same for everyone
 
@@ -469,20 +474,31 @@ def create_app(upcoming: Upcoming, tools: ScoutTools,
     return app
 
 
+def ai_enabled() -> bool:
+    """SCOUT_AI=off turns the chat agent and news search off, even with an OpenAI key (deployment)."""
+    import os
+    return os.getenv("SCOUT_AI", "on").strip().lower() not in ("off", "0", "false", "no")
+
+
 def build_default_app() -> FastAPI:
-    """Real app: model predictions + OpenAI (if a key is configured)."""
+    """Real app: model predictions + OpenAI (if a key is configured and SCOUT_AI isn't off)."""
     import os
 
-    from dotenv import load_dotenv
-
-    from .agent import ScoutAgent
-    from .news import NewsIndex
     from .upcoming import predict_next_gameweek
 
-    load_dotenv(ROOT / ".env")
+    try:                                   # python-dotenv is a training/AI requirement only
+        from dotenv import load_dotenv
+        load_dotenv(ROOT / ".env")
+    except ImportError:
+        pass
     up = predict_next_gameweek()
+    if not ai_enabled():
+        return create_app(up, ScoutTools(up), None, ai_routes=False)
     if os.getenv("OPENAI_API_KEY"):
         from openai import OpenAI
+
+        from .agent import ScoutAgent
+        from .news import NewsIndex
         client = OpenAI()
         tools = ScoutTools(up, NewsIndex.build(up.players, client))
         return create_app(up, tools, lambda: ScoutAgent(tools, client))
