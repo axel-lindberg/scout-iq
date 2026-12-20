@@ -38,7 +38,7 @@ Google Cloud project `scoutiq-518319`, region `europe-north1`: Cloud Run service
 `requirements-serve.txt`, SA `scout-iq-api`, 0-2 instances, 1 GiB, `SCOUT_AI=off`); bucket
 `scoutiq-518319-snapshots` (`latest/` + `snapshots/<time>-gw<n>/`) mounted read-only at `/snapshot`;
 images in Artifact Registry `scout-iq`. `.github/workflows/deploy.yml` builds and deploys on pushes to
-`main` as SA `github-deploy` via Workload Identity Federation (pool `github`, provider `scout-iq`, which
+`main` (after its own pytest job) as SA `github-deploy` via Workload Identity Federation (pool `github`, provider `scout-iq`, which
 only accepts this repo's `main`). All IDs are in the workflow's `env:` (none are secrets).
 Fixture difficulty: played matches' xG -> `difficulty.py` (inside `predict_upcoming`) -> `/api/fixtures`.
 My team: FPL entry endpoints (`fpl_api.fetch_entry_team`) or 15 hand-picked ids -> `team.py`
@@ -82,7 +82,8 @@ My team: FPL entry endpoints (`fpl_api.fetch_entry_team`) or 15 hand-picked ids 
   `milp`/HiGHS, ~0.2 s, cached per GW and budget in `tools.py`); returned as `perfect_teams`.
 - `snapshot.py`: `write_snapshot` / `read_snapshot`: `Upcoming`'s 3 tables as parquet + `fixtures.json`
   (the `/api/fixtures` payload) + `model.json` (model card from `results/`, settings from `lgbm_meta.json`)
-  + `meta.json` (written last; `created_at` = `/api/status` `updated_at`). Written to `.tmp` and swapped in.
+  + `meta.json` (written last; `created_at` = `/api/status` `updated_at`; SHA-256 of every other file,
+  so `read_snapshot` refuses a mixed or half-uploaded snapshot). Written to `.tmp` and swapped in.
   `upcoming.py` imports LightGBM only inside `_model()`, so `api.py` imports without it (tested).
 - `news.py`: RAG over injury news (OpenAI embeddings, cosine similarity, cached index).
 - `tools.py`: the agent's tools and their JSON schemas (`horizon`, `rank_by`, `analyze_my_team`);
@@ -151,7 +152,8 @@ SCOUT_AI=off python scripts/serve.py # no agent or news; /api/chat and /api/news
 python scripts/export_snapshot.py    # predictions -> snapshot/ (gitignored), ~40 s
 SCOUT_SNAPSHOT=snapshot SCOUT_AI=off python scripts/serve.py   # as deployed: starts in ~1 s from snapshot/ only
 docker build -t scout-iq-api . && docker run -p 8080:8080 -v "$PWD/snapshot:/snapshot/latest:ro" scout-iq-api
-gcloud storage cp -r snapshot/* gs://scoutiq-518319-snapshots/latest/   # by hand until the update job (phase 4)
+gcloud storage cp snapshot/*.parquet snapshot/model.json snapshot/fixtures.json gs://scoutiq-518319-snapshots/latest/ \
+  && gcloud storage cp snapshot/meta.json gs://scoutiq-518319-snapshots/latest/   # by hand until phase 4; meta.json last
 cd frontend && npm run dev           # dev UI on :5173, proxies /api to :8000
 pytest -q                            # backend tests, no network or API key
 cd frontend && npm run typecheck && npm run lint && npm run test && npm run build   # build -> dist/

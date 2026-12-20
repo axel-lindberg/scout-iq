@@ -33,8 +33,22 @@ env:
   DEPLOY_SA: github-deploy@scoutiq-518319.iam.gserviceaccount.com
 
 jobs:
+  # The same backend tests as CI, so a deploy (also a manual one) never ships code whose tests fail.
+  test:
+    name: Backend tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.10"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: pytest -q
+
   deploy:
     name: Build and deploy to Cloud Run
+    needs: test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
