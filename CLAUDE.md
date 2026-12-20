@@ -53,8 +53,10 @@ https://scout-iq-pink.vercel.app, a preview per push): `frontend/vercel.json` re
 Cloud Run URL (so no CORS) and everything else to `index.html`; Node from `package.json` engines (24.x);
 Vercel Web Analytics via `<Analytics />` in `main.tsx`.
 Accounts: Supabase project `fhqmnrbuildmsisrundm` (EU). Browser: supabase-js (`lib/supabase.ts`, PKCE),
-URL + publishable key in `frontend/.env.production` (public by design; `npm run dev` and tests have no
-accounts, so every page is open). `features/auth/`: `session.ts` (`useAuth`, signing out clears the saved
+URL + publishable key + Google client ID in `frontend/.env.production` (public by design; `npm run dev` and tests have no
+accounts, so every page is open). Sign-in: Google's own button (`lib/googleSignIn.ts`, ID token -> `signInWithIdToken`, nonce) on
+`VITE_GOOGLE_ORIGINS` (production + localhost:5173; = the OAuth client's JavaScript origins), the redirect
+through Supabase elsewhere (previews) or if Google's script fails. `features/auth/`: `session.ts` (`useAuth`, signing out clears the saved
 team), `AuthPages.tsx` (Google only: `/sign-in`, `RequireAuth` on My team + Paths, header `AccountLink`,
   `/account` with Delete account = `rpc('delete_my_account')`, `supabase/migrations/0002`),
 `profile.ts` (`profiles.fpl_team_id`: saved on load by ID, auto-loaded when no team is loaded). `apiFetch`
@@ -394,3 +396,7 @@ gcloud run deploy scout-iq-api --region europe-north1 --image europe-north1-dock
 - 2026-12-20: Google is the only sign-in, by Axel's choice: email + password needs an email service
   (Supabase's built-in one only reaches the project team) for confirmations and resets. Supabase's
   Email provider is to be turned off. Add email sign-up later with a domain + SMTP (e.g. Resend).
+- 2026-12-21: Sign-in through Google's own button (ID token passed to Supabase) instead of the redirect
+  through Supabase, so Google's screen names our site, not `fhqmnrbuildmsisrundm.supabase.co`, which
+  looked suspect (Axel). Free; a Supabase custom domain needs a paid plan. Origins must be exact, so
+  previews keep the redirect. A domain of our own would also allow Google brand verification (app name).
