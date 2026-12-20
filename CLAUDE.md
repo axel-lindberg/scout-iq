@@ -227,16 +227,12 @@ gcloud run deploy scout-iq-api --region europe-north1 --image europe-north1-dock
 
 ## Current status
 
-- **Deployment** (branch `deployment`, plan in `scout-iq deployment plan.md`): phases 1-2 done (AI off
-  with `SCOUT_AI=off`; `requirements-serve.txt` without LightGBM; API from a snapshot; `--final-only`;
-  header "Updated after GW n"). Phase 3: API live on Cloud Run (2026-12-20; status/predictions ~0.2-0.5 s,
-  team analysis ~3-4 s). Phase 4 (2026-12-20): update job written and dry-run locally (full from nothing
-  ~3 min, quick ~40 s + install); live API reloaded an uploaded snapshot in ~4 min with no redeploy.
-  Neither workflow has run on GitHub yet (they only run from `main`): the first run also tells whether
-  FPL answers GitHub's servers. Phase 5: Vercel project imported (2026-12-20); production needs the
-  release to `main` for `vercel.json`. Phase 6 (2026-12-20): accounts code done and tested; Supabase
-  dashboard setup (tables, redirect URLs, Google provider) is Axel's. Privacy page moved here from phase 7
-  (Google's consent screen needs its address); it still lacks a contact address and Delete account.
+- **Deployed** (2026-12-20, release PR #21; plan in `scout-iq deployment plan.md`): phases 1-6 live at
+  https://scout-iq-pink.vercel.app. First runs on `main` passed: deploy (tests, WIF sign-in, Cloud Run) and
+  a manual quick update (FPL answers GitHub's runners; live API reloaded the snapshot in ~3 min). Google
+  sign-in works for test users only until the consent screen is published (needs the live `/privacy`).
+  Next: phase 7 on `deployment` (footer, delete account, rate limiting, privacy contact, README, publish
+  Google); then the launch checklist at the end of the plan.
 - **Frontend redesign done and merged into `development`** (PR #13 + follow-ups), built on `design/predictions-exploration` (from
   `development`); tag `pre-redesign-baseline` = the original UI. Predictions is done (2026-12-17): top 20
   list with shirts + player card (xPts, 5-GW trend, fixtures), name search, header logo "ScoutIQ".
