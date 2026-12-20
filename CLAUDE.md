@@ -40,6 +40,14 @@ Google Cloud project `scoutiq-518319`, region `europe-north1`: Cloud Run service
 images in Artifact Registry `scout-iq`. `.github/workflows/deploy.yml` builds and deploys on pushes to
 `main` (after its own pytest job) as SA `github-deploy` via Workload Identity Federation (pool `github`, provider `scout-iq`, which
 only accepts this repo's `main`). All IDs are in the workflow's `env:` (none are secrets).
+`.github/workflows/update.yml` (every 3 h + Run workflow, as SA `github-update`, bucket write only):
+`update_decide.py` (`update_plan.py`, stdlib) picks full (a GW finished and `data_checked` past the
+snapshot's, new season, no snapshot) / quick (snapshot >20 h old, or >2.5 h within 36 h of a deadline) /
+none; restores `state/state.tar.gz` (data/raw, FPL cache, last model), runs download (+ build +
+`--final-only`), export, `check_snapshot.py` (`validate_snapshot`: 600+ players, 5 GWs, no empty
+values, plausible xPts, never backwards), publishes to `snapshots/<time>-gw<n>/` (newest 5 kept) and
+`latest/`, meta.json last, then saves the state. The API's `SnapshotWatcher` rereads `latest/meta.json`
+on API requests at most every `SCOUT_RELOAD_SECONDS` (300) and swaps the data in (`_Data` in `api.py`).
 Fixture difficulty: played matches' xG -> `difficulty.py` (inside `predict_upcoming`) -> `/api/fixtures`.
 My team: FPL entry endpoints (`fpl_api.fetch_entry_team`) or 15 hand-picked ids -> `team.py`
 (per-GW xPts from `Upcoming.by_gw`) -> `POST /api/team/analyze` and the agent's `analyze_my_team`.
@@ -151,9 +159,12 @@ python scripts/serve.py              # API (+ built app) on :8000; reads data on
 SCOUT_AI=off python scripts/serve.py # no agent or news; /api/chat and /api/news 404 (the deployed build)
 python scripts/export_snapshot.py    # predictions -> snapshot/ (gitignored), ~40 s
 SCOUT_SNAPSHOT=snapshot SCOUT_AI=off python scripts/serve.py   # as deployed: starts in ~1 s from snapshot/ only
+python3 scripts/update_decide.py --meta snapshot/meta.json   # what the update job would do now
+python scripts/check_snapshot.py snapshot [--previous live_meta.json]   # the job's pre-publish check
 docker build -t scout-iq-api . && docker run -p 8080:8080 -v "$PWD/snapshot:/snapshot/latest:ro" scout-iq-api
-gcloud storage cp snapshot/*.parquet snapshot/model.json snapshot/fixtures.json gs://scoutiq-518319-snapshots/latest/ \
-  && gcloud storage cp snapshot/meta.json gs://scoutiq-518319-snapshots/latest/   # by hand until phase 4; meta.json last
+# roll back: copy a dated snapshot into latest/, meta.json last (the API reloads within ~5 min)
+gcloud storage cp gs://scoutiq-518319-snapshots/snapshots/ID/{*.parquet,fixtures.json,model.json} gs://scoutiq-518319-snapshots/latest/ \
+  && gcloud storage cp gs://scoutiq-518319-snapshots/snapshots/ID/meta.json gs://scoutiq-518319-snapshots/latest/
 cd frontend && npm run dev           # dev UI on :5173, proxies /api to :8000
 pytest -q                            # backend tests, no network or API key
 cd frontend && npm run typecheck && npm run lint && npm run test && npm run build   # build -> dist/
@@ -204,7 +215,10 @@ gcloud run deploy scout-iq-api --region europe-north1 --image europe-north1-dock
 - **Deployment** (branch `deployment`, plan in `scout-iq deployment plan.md`): phases 1-2 done (AI off
   with `SCOUT_AI=off`; `requirements-serve.txt` without LightGBM; API from a snapshot; `--final-only`;
   header "Updated after GW n"). Phase 3: API live on Cloud Run (2026-12-20; status/predictions ~0.2-0.5 s,
-  team analysis ~4 s); the deploy workflow is untested until the first push to `main`. Next: phase 4.
+  team analysis ~3-4 s). Phase 4 (2026-12-20): update job written and dry-run locally (full from nothing
+  ~3 min, quick ~40 s + install); live API reloaded an uploaded snapshot in ~4 min with no redeploy.
+  Neither workflow has run on GitHub yet (they only run from `main`): the first run also tells whether
+  FPL answers GitHub's servers. Next: phase 5 (Vercel).
 - **Frontend redesign done and merged into `development`** (PR #13 + follow-ups), built on `design/predictions-exploration` (from
   `development`); tag `pre-redesign-baseline` = the original UI. Predictions is done (2026-12-17): top 20
   list with shirts + player card (xPts, 5-GW trend, fixtures), name search, header logo "ScoutIQ".
@@ -352,3 +366,9 @@ gcloud run deploy scout-iq-api --region europe-north1 --image europe-north1-dock
   client, and the bucket stays private (only SA `scout-iq-api` reads it). Deploy IDs live in the
   workflow, not GitHub variables: they aren't secrets, and Workload Identity Federation (main only)
   replaces any key file.
+- 2026-12-20: Update job state (data/raw, FPL download cache, last model) is one tarball in the bucket,
+  not git or an Actions cache: quick updates need the season's match data and model, and the cache
+  keeps a full update to the ~700 player histories once per gameweek. Hyperparameters still come from
+  git (`lgbm_meta.json`); only weights live in the bucket. The job runs every 3 h and decides itself
+  (stdlib check first), instead of several cron lines. The API checks for a new snapshot on requests,
+  not a background thread: Cloud Run gives no CPU between requests.
