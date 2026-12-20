@@ -129,3 +129,101 @@ def read_snapshot(path: Path | str) -> Snapshot:
     model = json.loads(raw["model.json"])
     return Snapshot(upcoming=up, fixtures=json.loads(raw["fixtures.json"]),
                     model_card=model.get("card", {}), meta=meta)
+
+
+# ---- checks before publishing ---------------------------------------------------------------
+
+MIN_PLAYERS = 600     # a Premier League season has ~650-850 players in FPL
+TEAMS = 20
+
+
+def validate_snapshot(snap: Snapshot, previous: dict | None = None, min_players: int = MIN_PLAYERS,
+                      teams: int = TEAMS, horizon: int = 5) -> list[str]:
+    """Problems that should stop a snapshot from going live ([] = fine).
+
+    previous: the live snapshot's meta.json, so an update never moves the data backwards.
+    """
+    up, meta, problems = snap.upcoming, snap.meta, []
+    if len(up.players) < min_players:
+        problems.append(f"only {len(up.players)} players (expected at least {min_players})")
+    if len(up.predictions) < min_players:
+        problems.append(f"only {len(up.predictions)} players with predictions (expected at least {min_players})")
+    gws = list(up.gameweeks)
+    if gws != list(range(up.gameweek, up.gameweek + len(gws))) or not 1 <= len(gws) <= horizon:
+        problems.append(f"gameweeks {gws} aren't 1-{horizon} consecutive gameweeks from {up.gameweek}")
+    if len(gws) < horizon and gws and gws[-1] < 38:
+        problems.append(f"only {len(gws)} gameweeks predicted before the end of the season")
+    if up.gameweek <= meta["data_through_gw"]:
+        problems.append(f"predicts GW {up.gameweek} but the data already runs through GW {meta['data_through_gw']}")
+    expected_rows = up.predictions["element"].nunique() * len(gws)
+    if len(up.by_gw) != expected_rows or set(up.by_gw["GW"]) != set(gws):
+        problems.append(f"by_gw has {len(up.by_gw)} rows for GWs {sorted(set(up.by_gw['GW']))}, "
+                        f"expected {expected_rows} for {gws}")
+    for name, cols in (("predictions", ["element", "web_name", "team_short", "position", "price", "xpts",
+                                        "xpts_adjusted", "chance_of_playing", "xpts_horizon_adjusted"]),
+                       ("by_gw", ["element", "GW", "xpts", "xpts_adjusted", "chance_of_playing"]),
+                       ("players", ["element", "web_name", "team_short", "position", "price", "status"])):
+        df = getattr(up, name)
+        missing = [c for c in cols if c not in df.columns]
+        empty = [c for c in cols if c in df.columns and df[c].isna().any()]
+        if missing:
+            problems.append(f"{name} lacks columns {missing}")
+        if empty:
+            problems.append(f"{name} has empty values in {empty}")
+    if "xpts" in up.predictions and up.predictions["xpts"].notna().all():
+        x = up.predictions["xpts"]
+        if not (0.3 <= x.mean() <= 4 and x.min() >= -1 and x.max() <= 25):
+            problems.append(f"implausible expected points: mean {x.mean():.2f}, min {x.min():.2f}, max {x.max():.2f}")
+    if len(snap.fixtures.get("teams", [])) != teams:
+        problems.append(f"fixtures has {len(snap.fixtures.get('teams', []))} teams, expected {teams}")
+    if previous:
+        if previous.get("season") == meta["season"]:
+            if meta["data_through_gw"] < previous.get("data_through_gw", 0):
+                problems.append(f"data through GW {meta['data_through_gw']} is older than the live "
+                                f"snapshot's GW {previous['data_through_gw']}")
+        elif previous.get("season", "") > meta["season"]:
+            problems.append(f"season {meta['season']} is older than the live snapshot's {previous['season']}")
+    return problems
+
+
+# ---- reloading in the API -------------------------------------------------------------------
+
+class SnapshotWatcher:
+    """Rereads meta.json at most every `every` seconds and loads the snapshot when it has changed.
+
+    The update job uploads a new snapshot into the same folder (meta.json last), so a running API
+    picks it up without a redeploy. A snapshot that fails to load (e.g. caught half uploaded:
+    read_snapshot's checksums) is skipped: the old one keeps serving and the next check retries.
+    """
+
+    def __init__(self, path: Path | str, every: float = 300, clock=None, log=print):
+        import time
+        self.path, self.every = Path(path), every
+        self.clock = clock or time.monotonic
+        self.log = log
+        self.last_check = self.clock()
+        self.seen = self._meta_bytes()
+
+    def _meta_bytes(self) -> bytes | None:
+        try:
+            return (self.path / "meta.json").read_bytes()
+        except OSError:
+            return None
+
+    def check(self) -> Snapshot | None:
+        """A newly loaded snapshot, or None (not time to check yet, unchanged, or unreadable)."""
+        now = self.clock()
+        if now - self.last_check < self.every:
+            return None
+        self.last_check = now
+        current = self._meta_bytes()
+        if current is None or current == self.seen:
+            return None
+        try:
+            snap = read_snapshot(self.path)
+        except Exception as e:   # half uploaded, a newer format, a network blip on the mount...
+            self.log(f"snapshot in {self.path} changed but didn't load ({type(e).__name__}: {e}); keeping the old one")
+            return None
+        self.seen = current
+        self.log(f"loaded snapshot {snap.meta['created_at']} (data through GW {snap.meta['data_through_gw']})")
+        return snap

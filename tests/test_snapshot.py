@@ -16,7 +16,9 @@ from fastapi.testclient import TestClient
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from scout_iq.api import create_app  # noqa: E402
-from scout_iq.snapshot import DATA_FILES, model_settings, read_snapshot, write_snapshot  # noqa: E402
+from scout_iq.snapshot import (  # noqa: E402
+    DATA_FILES, SnapshotWatcher, model_settings, read_snapshot, validate_snapshot, write_snapshot,
+)  # noqa: E402
 from scout_iq.tools import ScoutTools  # noqa: E402
 from team_data import upcoming  # noqa: E402
 
@@ -139,3 +141,114 @@ def test_serving_imports_no_training_or_ai_packages():
             "if m in sys.modules))" % str(src))
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout
     assert out.strip() == "[]"
+
+
+# ---- validation ---------------------------------------------------------------------------
+
+SMALL = {"min_players": 10, "teams": 0, "horizon": 2}   # the test universe: ~16 players, 2 GWs
+
+
+def _snap(tmp_path, **changes):
+    up, _ = upcoming()
+    for k, v in changes.items():
+        setattr(up, k, v)
+    write_snapshot(up, FIXTURES, tmp_path / "v")
+    return read_snapshot(tmp_path / "v")
+
+
+def test_a_good_snapshot_passes(tmp_path):
+    assert validate_snapshot(_snap(tmp_path), **SMALL) == []
+    real_size = validate_snapshot(_snap(tmp_path))               # the real thresholds
+    assert any("only" in p and "players" in p for p in real_size)
+    assert any("fixtures has 0 teams" in p for p in real_size)
+
+
+def test_validation_catches_broken_data(tmp_path):
+    up, _ = upcoming()
+    bad = up.predictions.copy()
+    bad.loc[0, "xpts"] = float("nan")
+    assert any("predictions has empty values in ['xpts']" in p
+               for p in validate_snapshot(_snap(tmp_path, predictions=bad), **SMALL))
+    assert any("by_gw has" in p for p in validate_snapshot(_snap(tmp_path, by_gw=up.by_gw.iloc[:-1]), **SMALL))
+    assert any("implausible" in p for p in validate_snapshot(
+        _snap(tmp_path, predictions=up.predictions.assign(xpts=0.0)), **SMALL))
+    assert any("data already runs through" in p
+               for p in validate_snapshot(_snap(tmp_path, last_played_gw=11), **SMALL))
+    assert any("before the end of the season" in p
+               for p in validate_snapshot(_snap(tmp_path), **{**SMALL, "horizon": 5}))
+
+
+def test_validation_never_moves_backwards(tmp_path):
+    snap = _snap(tmp_path)    # 2026-27, data through GW 10
+    assert validate_snapshot(snap, {"season": "2026-27", "data_through_gw": 10}, **SMALL) == []
+    assert any("older than the live" in p
+               for p in validate_snapshot(snap, {"season": "2026-27", "data_through_gw": 11}, **SMALL))
+    assert any("season 2026-27 is older" in p
+               for p in validate_snapshot(snap, {"season": "2027-28", "data_through_gw": 1}, **SMALL))
+    assert validate_snapshot(snap, {"season": "2025-26", "data_through_gw": 38}, **SMALL) == []   # new season
+
+
+# ---- reloading -------------------------------------------------------------------------
+
+class Clock:
+    def __init__(self):
+        self.t = 0.0
+
+    def __call__(self):
+        return self.t
+
+
+def test_watcher_loads_a_new_snapshot_only_after_the_interval(tmp_path):
+    _write(tmp_path)
+    clock, logs = Clock(), []
+    w = SnapshotWatcher(tmp_path / "snap", every=300, clock=clock, log=logs.append)
+    clock.t = 400
+    assert w.check() is None                         # unchanged
+    up, _ = upcoming()
+    up.last_played_gw = 11
+    up.gameweeks, up.gameweek = [12, 13], 12
+    up.by_gw = up.by_gw.assign(GW=up.by_gw["GW"] + 1)
+    write_snapshot(up, FIXTURES, tmp_path / "snap")
+    clock.t = 500
+    assert w.check() is None                         # only 100 s since the last check
+    clock.t = 700
+    snap = w.check()
+    assert snap is not None and snap.meta["data_through_gw"] == 11 and "loaded snapshot" in logs[-1]
+    clock.t = 1000
+    assert w.check() is None                         # the same one isn't loaded twice
+
+
+def test_watcher_keeps_the_old_snapshot_when_the_new_one_is_half_uploaded(tmp_path):
+    _write(tmp_path)
+    clock, logs = Clock(), []
+    w = SnapshotWatcher(tmp_path / "snap", every=60, clock=clock, log=logs.append)
+    meta = tmp_path / "snap" / "meta.json"
+    m = json.loads(meta.read_text())
+    meta.write_text(json.dumps({**m, "created_at": "2026-11-27T09:30:00+00:00",
+                                "files": {**m["files"], "by_gw.parquet": "0" * 64}}))
+    clock.t = 61
+    assert w.check() is None and "didn't load" in logs[-1]
+    meta.write_text(json.dumps({**m, "created_at": "2026-11-27T09:30:00+00:00"}))   # the upload finishes
+    clock.t = 122
+    assert w.check().meta["created_at"] == "2026-11-27T09:30:00+00:00"
+
+
+def test_api_swaps_in_a_new_snapshot(tmp_path):
+    _write(tmp_path)
+    snap = read_snapshot(tmp_path / "snap")
+    clock = Clock()
+    w = SnapshotWatcher(tmp_path / "snap", every=300, clock=clock, log=lambda *_: None)
+    s = snap.upcoming
+    c = TestClient(create_app(s, ScoutTools(s), None, fixtures=snap.fixtures, model_card=snap.model_card,
+                              updated_at=snap.meta["created_at"], watcher=w))
+    assert c.get("/api/status").json()["data_through_gw"] == 10
+    up, _ = upcoming()
+    up.last_played_gw = 11
+    up.predictions = up.predictions.assign(price=up.predictions["price"] + 0.5)
+    write_snapshot(up, FIXTURES, tmp_path / "snap", created_at=datetime(2026, 11, 27, tzinfo=timezone.utc))
+    assert c.get("/api/status").json()["data_through_gw"] == 10       # not checked yet
+    clock.t = 301
+    status = c.get("/api/status").json()
+    assert status["data_through_gw"] == 11 and status["updated_at"] == "2026-11-27T00:00:00+00:00"
+    prices = {p["name"]: p["price"] for p in c.get("/api/predictions", params={"top_n": 30}).json()["players"]}
+    assert prices["Gk1"] == 5.5
