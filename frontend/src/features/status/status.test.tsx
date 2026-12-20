@@ -1,7 +1,7 @@
 import { screen } from "@testing-library/react";
 import { json, mockApi } from "../../test/mockApi";
 import { predictions, status } from "../../test/fixtures";
-import { openChat, renderApp } from "../../test/render";
+import { renderApp } from "../../test/render";
 
 describe("header", () => {
   it("shows season, gameweek, data freshness and first kickoff", async () => {
@@ -17,12 +17,10 @@ describe("header", () => {
 
   it("shows when the status call fails", async () => {
     mockApi({ "GET /api/status": json(500, { detail: "boom" }), "GET /api/predictions": predictions() });
-    const { user } = renderApp();
-    await openChat(user);
+    renderApp();
     expect(await screen.findByText("Couldn't reach the server")).toBeInTheDocument();
     expect(screen.getByText("boom")).toBeInTheDocument();
-    expect(screen.getByText(/Chat is unavailable/)).toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "Question" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Ask the scout" })).not.toBeInTheDocument();
   });
 });
 

@@ -141,13 +141,6 @@ export function ChatPanel({ suggestions = SUGGESTIONS, onClose, focusInput = fal
         className="-mx-1 flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-1 py-1 text-[14px] leading-[1.45] motion-safe:scroll-smooth"
       >
         {status.isPending && <p className="text-muted">Connecting…</p>}
-        {status.error && <p className="rounded-media bg-warn-soft px-3.5 py-2.5 text-[14px]">Chat is unavailable: couldn't reach the server.</p>}
-        {status.data && !enabled && (
-          <p className="rounded-media bg-warn-soft px-3.5 py-2.5 text-[14px]">
-            Chat is off: add <code className="font-mono text-[13px]">OPENAI_API_KEY</code> to <code className="font-mono text-[13px]">.env</code> and
-            restart the server.
-          </p>
-        )}
         {enabled && <Bubble m={{ id: 0, role: "assistant", text: GREETING }} />}
         {messages.map((m) => (
           <Bubble key={m.id} m={m} />
