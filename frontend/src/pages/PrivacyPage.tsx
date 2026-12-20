@@ -22,7 +22,8 @@ export function PrivacyPage() {
       <h3 className="mt-6 text-[17px] font-semibold">Visits</h3>
       <p className="mt-2 text-ink-2">
         Page views are counted with Vercel Web Analytics, which uses no cookies and doesn&apos;t identify you. There are no ads
-        and no tracking cookies.
+        and no tracking cookies. Only where you sign in, the page loads Google&apos;s sign-in button from Google, which
+        works under Google&apos;s own privacy policy.
       </p>
 
       <h3 className="mt-6 text-[17px] font-semibold">Where it&apos;s kept</h3>

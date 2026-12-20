@@ -27,6 +27,11 @@ const fake = vi.hoisted(() => {
       },
       getSession: () => Promise.resolve({ data: { session: state.session } }),
       signInWithOAuth: vi.fn(() => Promise.resolve({ error: null })),
+      signInWithIdToken: vi.fn(() => {
+        state.session = session("fan@example.com");
+        emit("SIGNED_IN");
+        return Promise.resolve({ error: null });
+      }),
       signOut: vi.fn(() => {
         state.session = null;
         emit("SIGNED_OUT");
@@ -180,5 +185,84 @@ describe("accounts (Google only)", () => {
     await waitFor(() => {
       expect(router.state.location.pathname).toBe("/");
     });
+  });
+});
+
+describe("Google's own sign-in button", () => {
+  type Callback = (r: { credential?: string }) => void;
+  let init: { client_id: string; nonce?: string; callback: Callback } | null = null;
+  const renderButton = vi.fn((el: HTMLElement) => {
+    const b = document.createElement("button");
+    b.textContent = "Google's button";
+    el.appendChild(b);
+  });
+
+  beforeEach(() => {
+    init = null;
+    vi.stubEnv("VITE_GOOGLE_CLIENT_ID", "client-1.apps.googleusercontent.com");
+    vi.stubEnv("VITE_GOOGLE_ORIGINS", `https://example.org, ${window.location.origin}`);
+    window.google = {
+      accounts: {
+        id: {
+          initialize: (c) => {
+            init = c;
+          },
+          renderButton,
+        },
+      },
+    };
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    delete window.google;
+  });
+
+  it("signs in with Google's token and the matching nonce, without leaving the page", async () => {
+    mockApi({ ...base, "POST /api/team/analyze": teamAnalysis() });
+    const { router } = renderApp("/my-team");
+    expect(await screen.findByRole("button", { name: "Google's button" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Continue with Google" })).not.toBeInTheDocument();
+    const config = init as unknown as { client_id: string; nonce: string; callback: Callback };
+    expect(config.client_id).toBe("client-1.apps.googleusercontent.com");
+
+    act(() => {
+      config.callback({ credential: "id-token-1" });
+    });
+    await waitFor(() => {
+      expect(fake.client.auth.signInWithIdToken).toHaveBeenCalled();
+    });
+    const arg = (fake.client.auth.signInWithIdToken.mock.calls[0] as unknown as [{ token: string; nonce: string }])[0];
+    expect(arg.token).toBe("id-token-1");
+    // Google got the SHA-256 of the nonce Supabase checks against
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(arg.nonce));
+    const hex = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+    expect(config.nonce).toBe(hex);
+    expect(fake.client.auth.signInWithOAuth).not.toHaveBeenCalled();
+    expect(router.state.location.pathname).toBe("/my-team"); // signed in where it was
+    await waitFor(() => {
+      expect(screen.queryByRole("heading", { name: "Sign in to use My team" })).not.toBeInTheDocument();
+    });
+  });
+
+  it("falls back to the redirect if Google's script can't load", async () => {
+    delete window.google;
+    mockApi(base);
+    renderApp("/sign-in");
+    expect(await screen.findByText("Loading Google sign-in…")).toBeInTheDocument();
+    const script = document.head.querySelector<HTMLScriptElement>('script[src="https://accounts.google.com/gsi/client"]');
+    expect(script).not.toBeNull();
+    act(() => {
+      script?.dispatchEvent(new Event("error"));
+    });
+    expect(await screen.findByRole("button", { name: "Continue with Google" })).toBeInTheDocument();
+    script?.remove();
+  });
+
+  it("keeps the redirect on sites Google's button isn't set up for", async () => {
+    vi.stubEnv("VITE_GOOGLE_ORIGINS", "https://example.org");
+    mockApi(base);
+    renderApp("/sign-in");
+    expect(await screen.findByRole("button", { name: "Continue with Google" })).toBeInTheDocument();
+    expect(renderButton).not.toHaveBeenCalled();
   });
 });
