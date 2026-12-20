@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any, Callable, Literal
 
 import pandas as pd
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import FileResponse, HTMLResponse, Response
@@ -25,6 +25,7 @@ from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import fpl_api
+from .auth import AuthError, SupabaseAuth
 from .data import ROOT
 from .difficulty import to_records as difficulty_records
 from .snapshot import Snapshot, SnapshotWatcher
@@ -370,13 +371,15 @@ def create_app(upcoming: Upcoming, tools: ScoutTools,
                fixtures: dict | None = None,
                model_card: dict | None = None,
                updated_at: str | None = None,
-               watcher: SnapshotWatcher | None = None) -> FastAPI:
+               watcher: SnapshotWatcher | None = None,
+               auth: SupabaseAuth | None = None) -> FastAPI:
     """fpl_client: anything with .get(path) -> JSON (default: the real FPL API), for loading teams.
 
     ai_routes=False leaves /api/chat and /api/news out entirely (404), for the deployed build.
     fixtures / model_card: from a snapshot; by default computed from `upcoming` and results/.
     watcher: checks for a new snapshot on API requests (at most every few minutes) and swaps it in.
     The chat agent keeps the tools it started with.
+    auth: if given, /api/team/analyze needs a Supabase sign-in token and logs a usage event.
     """
     app = FastAPI(title="scout-iq", version="1.0")
     sessions: dict[str, object] = {}
@@ -476,7 +479,13 @@ def create_app(upcoming: Upcoming, tools: ScoutTools,
         return {"gameweeks": t.gameweeks, "players": t.player_list()}
 
     @app.post("/api/team/analyze", response_model=TeamAnalysis, response_model_by_alias=True)
-    def analyze_team(req: TeamRequest):
+    def analyze_team(req: TeamRequest, request: Request, background: BackgroundTasks):
+        user = None
+        if auth is not None:
+            try:
+                user = auth.verify(request.headers.get("authorization"))
+            except AuthError as e:
+                raise HTTPException(401, str(e), headers={"WWW-Authenticate": "Bearer"}) from e
         if (req.team_id is None) == (req.player_ids is None):
             raise HTTPException(422, "Send either team_id or player_ids.")
         tools = live[0].tools      # one snapshot for the whole request
@@ -502,8 +511,10 @@ def create_app(upcoming: Upcoming, tools: ScoutTools,
                                      allow_club_overflow=entry is not None)
         except TeamError as e:
             raise HTTPException(422, "Invalid squad: " + " ".join(e.errors)) from e
-        return {"source": "fpl" if entry else "manual",
-                "entry": vars(entry) if entry else None, "player_ids": ids, **res}
+        source = "fpl" if entry else "manual"
+        if user is not None:   # after the response is sent
+            background.add_task(auth.log_event, user, "team_analysis", live[0].up.gameweek, source)
+        return {"source": source, "entry": vars(entry) if entry else None, "player_ids": ids, **res}
 
     return app
 
@@ -536,6 +547,8 @@ def build_default_app() -> FastAPI:
         from .upcoming import predict_next_gameweek
         up = predict_next_gameweek()
         data = {"updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    from .auth import from_env
+    data["auth"] = from_env()   # SUPABASE_URL + SUPABASE_ANON_KEY: sign-in required for team analysis
     if not ai_enabled():
         return create_app(up, ScoutTools(up), None, ai_routes=False, **data)
     if os.getenv("OPENAI_API_KEY"):
