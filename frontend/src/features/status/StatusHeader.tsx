@@ -45,7 +45,10 @@ export function StatusHeader() {
               {data.season} · Gameweek {data.gameweek}
             </p>
             <p className="text-[13px] text-muted">
-              Data through GW {data.data_through_gw} · first kickoff{" "}
+              <span title={data.updated_at ? `Predictions made ${formatKickoff(data.updated_at)}` : undefined}>
+                Updated after GW {data.data_through_gw}
+              </span>{" "}
+              · first kickoff{" "}
               <time dateTime={data.first_kickoff}>{formatKickoff(data.first_kickoff)}</time>
             </p>
           </>
