@@ -33,6 +33,11 @@ const fake = vi.hoisted(() => {
         return Promise.resolve({ error: null });
       }),
     },
+    rpc: vi.fn((name: string) => {
+      if (name !== "delete_my_account") return Promise.resolve({ error: { message: "unknown function" } });
+      state.profile = null;
+      return Promise.resolve({ error: null });
+    }),
     from: (table: string) => ({
       select: () => ({
         eq: () => ({ maybeSingle: () => Promise.resolve({ data: table === "profiles" ? state.profile : null, error: null }) }),
@@ -127,10 +132,12 @@ describe("accounts (Google only)", () => {
       expect(fake.state.upserts).toEqual([{ id: "user-1", fpl_team_id: 1234567 }]);
     });
 
+    window.localStorage.setItem("scout-iq.paths", "{}"); // a Paths tree built on this squad
     await user.click(screen.getByRole("button", { name: "Sign out" }));
     expect(await screen.findByRole("heading", { name: "Sign in to use My team" })).toBeInTheDocument();
     expect(window.localStorage.getItem("scout-iq.team")).toBeNull(); // nothing left for the next person
     expect(window.localStorage.getItem("scout-iq.teamId")).toBeNull();
+    expect(window.localStorage.getItem("scout-iq.paths")).toBeNull();
 
     // Back from Google, signed in again: the team comes from the account.
     fake.state.session = fake.session("fan@example.com");
@@ -140,5 +147,38 @@ describe("accounts (Google only)", () => {
     expect(await screen.findByText("Sample XI")).toBeInTheDocument();
     const loads = api.callsTo("/api/team/analyze").filter((c) => (c.body as { team_id?: number }).team_id === 1234567);
     expect(loads).toHaveLength(2);
+  });
+
+  it("shows the account and deletes it after a confirmation", async () => {
+    mockApi(base);
+    fake.state.profile = { fpl_team_id: 1234567 };
+    signedIn();
+    const { user, router } = renderApp("/");
+    await user.click(await screen.findByRole("link", { name: "fan@example.com" }));
+    expect(await screen.findByRole("heading", { name: "Your account" })).toBeInTheDocument();
+    expect(await screen.findByText("1234567")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Delete account…" }));
+    await user.click(screen.getByRole("button", { name: "Keep it" }));
+    expect(fake.client.rpc).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Delete account…" }));
+    await user.click(screen.getByRole("button", { name: "Yes, delete it" }));
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/");
+    });
+    expect(fake.client.rpc).toHaveBeenCalledWith("delete_my_account");
+    expect(fake.client.auth.signOut).toHaveBeenCalledWith({ scope: "local" });
+    expect(within(screen.getByRole("banner")).getByRole("link", { name: "Sign in" })).toBeInTheDocument();
+  });
+
+  it("signing out from the account page goes home, not to sign-in", async () => {
+    mockApi(base);
+    signedIn();
+    const { user, router } = renderApp("/account");
+    await user.click(await within(screen.getByRole("main")).findByRole("button", { name: "Sign out" }));
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/");
+    });
   });
 });

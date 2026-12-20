@@ -112,3 +112,28 @@ def test_without_supabase_settings_sign_in_is_off(monkeypatch):
     monkeypatch.setenv("SUPABASE_ANON_KEY", "k")
     a = from_env()
     assert a is not None and a.issuer == f"{URL}/auth/v1"
+
+
+def test_rate_limiter_sliding_window():
+    from scout_iq.auth import RateLimiter
+    t = [0.0]
+    r = RateLimiter(limit=2, window=60, clock=lambda: t[0])
+    assert r.hit("a") is None and r.hit("a") is None
+    assert r.hit("a") == 60.0                     # third within the minute: wait for the first to expire
+    assert r.hit("b") is None                     # per user
+    t[0] = 30.0
+    assert r.hit("a") == 30.0
+    t[0] = 60.0
+    assert r.hit("a") is None                     # the first call has left the window
+
+
+def test_team_analysis_is_rate_limited_per_user():
+    from scout_iq.auth import RateLimiter
+    up, ids = upcoming()
+    c = TestClient(create_app(up, ScoutTools(up), None, auth=_auth([]), team_limit=RateLimiter(limit=2, window=60)))
+    h = {"Authorization": f"Bearer {token()}"}
+    assert [c.post("/api/team/analyze", json={"player_ids": ids}, headers=h).status_code for _ in range(2)] == [200, 200]
+    r = c.post("/api/team/analyze", json={"player_ids": ids}, headers=h)
+    assert r.status_code == 429 and int(r.headers["retry-after"]) >= 1
+    other = {"Authorization": f"Bearer {token(sub='user-2')}"}
+    assert c.post("/api/team/analyze", json={"player_ids": ids}, headers=other).status_code == 200

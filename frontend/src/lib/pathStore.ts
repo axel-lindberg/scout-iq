@@ -41,3 +41,12 @@ export function savePaths(squad: readonly number[], gameweeks: readonly number[]
     /* still works, just isn't remembered */
   }
 }
+
+/** Forget the tree (signing out or deleting the account: nothing of the user's stays in this browser). */
+export function clearPaths() {
+  try {
+    window.localStorage.removeItem(KEY);
+  } catch {
+    /* nothing stored */
+  }
+}

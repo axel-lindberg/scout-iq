@@ -81,3 +81,36 @@ def from_env() -> SupabaseAuth | None:
     import os
     url, key = os.getenv("SUPABASE_URL", "").strip(), os.getenv("SUPABASE_ANON_KEY", "").strip()
     return SupabaseAuth(url, key) if url and key else None
+
+
+class RateLimiter:
+    """At most `limit` calls per `window` seconds per key (a sliding window, in memory).
+
+    Per instance: with Cloud Run's 2 instances a user could get up to twice the limit, which is fine
+    for its purpose (stopping a script from hammering team analysis and, through it, FPL's API).
+    """
+
+    def __init__(self, limit: int = 60, window: float = 60.0, clock=None):
+        import threading
+        import time
+        from collections import deque
+        self.limit, self.window = limit, window
+        self.clock = clock or time.monotonic
+        self.calls: dict[str, deque] = {}
+        self.lock = threading.Lock()
+        self._deque = deque
+
+    def hit(self, key: str) -> float | None:
+        """Record a call; None if allowed, else seconds until the next one would be."""
+        now = self.clock()
+        with self.lock:
+            q = self.calls.setdefault(key, self._deque())
+            while q and q[0] <= now - self.window:
+                q.popleft()
+            if len(q) >= self.limit:
+                return q[0] + self.window - now
+            q.append(now)
+            if len(self.calls) > 10_000:          # forget idle users so memory stays bounded
+                for k in [k for k, v in self.calls.items() if not v or v[-1] <= now - self.window]:
+                    del self.calls[k]
+            return None

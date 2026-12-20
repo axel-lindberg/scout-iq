@@ -9,6 +9,7 @@ real model and OpenAI client.
 
 from __future__ import annotations
 
+import math
 import threading
 import uuid
 from dataclasses import dataclass
@@ -25,7 +26,7 @@ from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import fpl_api
-from .auth import AuthError, SupabaseAuth
+from .auth import AuthError, RateLimiter, SupabaseAuth
 from .data import ROOT
 from .difficulty import to_records as difficulty_records
 from .snapshot import Snapshot, SnapshotWatcher
@@ -372,7 +373,8 @@ def create_app(upcoming: Upcoming, tools: ScoutTools,
                model_card: dict | None = None,
                updated_at: str | None = None,
                watcher: SnapshotWatcher | None = None,
-               auth: SupabaseAuth | None = None) -> FastAPI:
+               auth: SupabaseAuth | None = None,
+               team_limit: RateLimiter | None = None) -> FastAPI:
     """fpl_client: anything with .get(path) -> JSON (default: the real FPL API), for loading teams.
 
     ai_routes=False leaves /api/chat and /api/news out entirely (404), for the deployed build.
@@ -380,7 +382,9 @@ def create_app(upcoming: Upcoming, tools: ScoutTools,
     watcher: checks for a new snapshot on API requests (at most every few minutes) and swaps it in.
     The chat agent keeps the tools it started with.
     auth: if given, /api/team/analyze needs a Supabase sign-in token and logs a usage event.
+    team_limit: per-user limit on /api/team/analyze when auth is on (default 60 a minute).
     """
+    limiter = team_limit or RateLimiter(limit=60, window=60)
     app = FastAPI(title="scout-iq", version="1.0")
     sessions: dict[str, object] = {}
     live = [_Data(upcoming, tools, results_model_card() if model_card is None else model_card,
@@ -486,6 +490,10 @@ def create_app(upcoming: Upcoming, tools: ScoutTools,
                 user = auth.verify(request.headers.get("authorization"))
             except AuthError as e:
                 raise HTTPException(401, str(e), headers={"WWW-Authenticate": "Bearer"}) from e
+            wait = limiter.hit(user.id)
+            if wait is not None:
+                raise HTTPException(429, "Too many team analyses in a minute. Wait a moment and try again.",
+                                    headers={"Retry-After": str(max(1, math.ceil(wait)))})
         if (req.team_id is None) == (req.player_ids is None):
             raise HTTPException(422, "Send either team_id or player_ids.")
         tools = live[0].tools      # one snapshot for the whole request
