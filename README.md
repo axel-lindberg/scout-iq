@@ -93,6 +93,7 @@ python scripts/train_evaluate.py     # -> results/day2_model.md, models/lgbm.txt
 cd frontend && npm ci && npm run build && cd ..   # needs Node 24 (frontend/.nvmrc)
 python scripts/serve.py              # app at http://localhost:8000, API docs at /docs
 SCOUT_AI=off python scripts/serve.py # same app without chat or news search (as deployed)
+python scripts/export_snapshot.py    # predictions -> snapshot/; then SCOUT_SNAPSHOT=snapshot serves only that
 pytest                               # backend tests, no API key or network needed
 ```
 

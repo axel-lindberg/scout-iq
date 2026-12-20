@@ -31,6 +31,8 @@ Hyperparameters are chosen on 2024-25 (`day2_grid.csv`). The DEFCON choice was m
 Data flow: FPL API (current season) / vaastav repo (past seasons) -> `data/raw/<season>/` (vaastav's
 CSV format) -> `features.py` -> LightGBM (`models/lgbm.txt`) -> `upcoming.py` (predictions for the
 next 5 gameweeks) -> `tools.py` / `agent.py` -> `api.py` (FastAPI) -> React app in `frontend/`.
+Deployed: `scripts/export_snapshot.py` writes those predictions to `snapshot/` (`snapshot.py`) and the API
+loads only that (`SCOUT_SNAPSHOT`), no `data/raw`, model or LightGBM; training happens in the update job.
 Fixture difficulty: played matches' xG -> `difficulty.py` (inside `predict_upcoming`) -> `/api/fixtures`.
 My team: FPL entry endpoints (`fpl_api.fetch_entry_team`) or 15 hand-picked ids -> `team.py`
 (per-GW xPts from `Upcoming.by_gw`) -> `POST /api/team/analyze` and the agent's `analyze_my_team`.
@@ -71,6 +73,10 @@ My team: FPL entry endpoints (`fpl_api.fetch_entry_team`) or 15 hand-picked ids 
   `analyze_squad` also returns the best XI for every GW (`lineups`, used by the pitch's GW arrows).
   `perfect_squad`: the best legal 15 of all players for one GW, an exact integer programme (scipy
   `milp`/HiGHS, ~0.2 s, cached per GW and budget in `tools.py`); returned as `perfect_teams`.
+- `snapshot.py`: `write_snapshot` / `read_snapshot`: `Upcoming`'s 3 tables as parquet + `fixtures.json`
+  (the `/api/fixtures` payload) + `model.json` (model card from `results/`, settings from `lgbm_meta.json`)
+  + `meta.json` (written last; `created_at` = `/api/status` `updated_at`). Written to `.tmp` and swapped in.
+  `upcoming.py` imports LightGBM only inside `_model()`, so `api.py` imports without it (tested).
 - `news.py`: RAG over injury news (OpenAI embeddings, cosine similarity, cached index).
 - `tools.py`: the agent's tools and their JSON schemas (`horizon`, `rank_by`, `analyze_my_team`);
   strict name matching; `analyze_team()` shared by the API and the agent.
@@ -126,6 +132,7 @@ python scripts/update.py             # weekly, after a gameweek finishes: downlo
 python scripts/update.py --quick     # prices, status and news only
 python scripts/build_dataset.py      # -> data/processed/features.parquet (evaluate_baseline.py: baselines)
 python scripts/train_evaluate.py     # tune, walk-forward, save model -> results/day2_*, models/
+python scripts/train_evaluate.py --final-only   # refit models/ with lgbm_meta.json's settings (~5 s, no results/)
 python scripts/train_evaluate.py --experiment NAME   # writes results/experiments/NAME/, model untouched
 python scripts/train_evaluate.py --venue none --experiment NAME   # feature-set variants (--ownership too)
 python scripts/train_evaluate.py --defcon off --experiment NAME   # DEFCON: off | features | split (default)
@@ -134,6 +141,8 @@ python scripts/train_evaluate.py --priors blend --prior-matches 3 --experiment N
 python scripts/compare_runs.py results/experiments/A results/experiments/B   # A - B with 95% interval (--gw 1-8)
 python scripts/serve.py              # API (+ built app) on :8000; reads data once at startup
 SCOUT_AI=off python scripts/serve.py # no agent or news; /api/chat and /api/news 404 (the deployed build)
+python scripts/export_snapshot.py    # predictions -> snapshot/ (gitignored), ~40 s
+SCOUT_SNAPSHOT=snapshot SCOUT_AI=off python scripts/serve.py   # as deployed: starts in ~1 s from snapshot/ only
 cd frontend && npm run dev           # dev UI on :5173, proxies /api to :8000
 pytest -q                            # backend tests, no network or API key
 cd frontend && npm run typecheck && npm run lint && npm run test && npm run build   # build -> dist/
@@ -172,8 +181,9 @@ cd frontend && npm run gen:api       # after changing an API response model
 
 ## Current status
 
-- **Deployment** (branch `deployment`, plan in `scout-iq deployment plan.md`): phase 1 done (AI off
-  with `SCOUT_AI=off`, serving requirements split). Next: phase 2, a prediction snapshot for the API.
+- **Deployment** (branch `deployment`, plan in `scout-iq deployment plan.md`): phases 1-2 done (AI off
+  with `SCOUT_AI=off`; `requirements-serve.txt` without LightGBM; API from a snapshot; `--final-only`;
+  header "Updated after GW n"). Next: phase 3, the API on Cloud Run (needs Axel's Google Cloud project).
 - **Frontend redesign done and merged into `development`** (PR #13 + follow-ups), built on `design/predictions-exploration` (from
   `development`); tag `pre-redesign-baseline` = the original UI. Predictions is done (2026-12-17): top 20
   list with shirts + player card (xPts, 5-GW trend, fixtures), name search, header logo "ScoutIQ".
@@ -312,3 +322,8 @@ cd frontend && npm run gen:api       # after changing an API response model
   for-line copy of `team.best_xi` (same pool xPts from `/api/players`, same formation order and id
   tie-breaks; checked against Python in `plan.test.ts`'s case). Asking `team.py` per squad would lag
   behind every transfer across many cards. My team still takes its best XI from `team.py`.
+- 2026-12-20: Deployed API serves a snapshot (`snapshot.py`) instead of predicting at startup: starts in
+  ~1 s without `data/raw`, the model or LightGBM. Checked equal to the live build on every endpoint (real
+  data, incl. team analysis). `--final-only` refits with the saved settings and reproduced the full run's
+  model files byte for byte. `SCOUT_SNAPSHOT` is a folder path; on Cloud Run the bucket is to be mounted
+  as a volume, so the API needs no Cloud Storage client.
