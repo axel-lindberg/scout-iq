@@ -48,6 +48,10 @@ none; restores `state/state.tar.gz` (data/raw, FPL cache, last model), runs down
 values, plausible xPts, never backwards), publishes to `snapshots/<time>-gw<n>/` (newest 5 kept) and
 `latest/`, meta.json last, then saves the state. The API's `SnapshotWatcher` rereads `latest/meta.json`
 on API requests at most every `SCOUT_RELOAD_SECONDS` (300) and swaps the data in (`_Data` in `api.py`).
+Frontend on Vercel (project `scout-iq-pink`, Root Directory `frontend`; production = `main` at
+https://scout-iq-pink.vercel.app, a preview per push): `frontend/vercel.json` rewrites `/api/*` to the
+Cloud Run URL (so no CORS) and everything else to `index.html`; Node from `package.json` engines (24.x);
+Vercel Web Analytics via `<Analytics />` in `main.tsx`.
 Fixture difficulty: played matches' xG -> `difficulty.py` (inside `predict_upcoming`) -> `/api/fixtures`.
 My team: FPL entry endpoints (`fpl_api.fetch_entry_team`) or 15 hand-picked ids -> `team.py`
 (per-GW xPts from `Upcoming.by_gw`) -> `POST /api/team/analyze` and the agent's `analyze_my_team`.
@@ -218,7 +222,8 @@ gcloud run deploy scout-iq-api --region europe-north1 --image europe-north1-dock
   team analysis ~3-4 s). Phase 4 (2026-12-20): update job written and dry-run locally (full from nothing
   ~3 min, quick ~40 s + install); live API reloaded an uploaded snapshot in ~4 min with no redeploy.
   Neither workflow has run on GitHub yet (they only run from `main`): the first run also tells whether
-  FPL answers GitHub's servers. Next: phase 5 (Vercel).
+  FPL answers GitHub's servers. Phase 5: Vercel project imported (2026-12-20); production needs the
+  release to `main` for `vercel.json`. Next: phase 6 (Supabase accounts).
 - **Frontend redesign done and merged into `development`** (PR #13 + follow-ups), built on `design/predictions-exploration` (from
   `development`); tag `pre-redesign-baseline` = the original UI. Predictions is done (2026-12-17): top 20
   list with shirts + player card (xPts, 5-GW trend, fixtures), name search, header logo "ScoutIQ".
