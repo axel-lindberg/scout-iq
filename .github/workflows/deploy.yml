@@ -1,0 +1,77 @@
+name: Deploy API
+
+# Builds the API image and deploys it to Cloud Run on every push to main that changes what the image
+# holds. The data is not in the image: the service reads the snapshot bucket (mounted at /snapshot).
+# Signs in to Google with Workload Identity Federation: no key file. The provider only accepts
+# tokens from this repo's main branch, so a run on another branch can't deploy.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - src/**
+      - requirements-serve.txt
+      - Dockerfile
+      - .dockerignore
+      - .github/workflows/deploy.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write   # for the Google sign-in token
+
+concurrency:
+  group: deploy-api
+  cancel-in-progress: false
+
+env:
+  PROJECT_ID: scoutiq-518319
+  REGION: europe-north1
+  SERVICE: scout-iq-api
+  IMAGE: europe-north1-docker.pkg.dev/scoutiq-518319/scout-iq/api
+  WIF_PROVIDER: projects/147381838345/locations/global/workloadIdentityPools/github/providers/scout-iq
+  DEPLOY_SA: github-deploy@scoutiq-518319.iam.gserviceaccount.com
+
+jobs:
+  # The same backend tests as CI, so a deploy (also a manual one) never ships code whose tests fail.
+  test:
+    name: Backend tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.10"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: pytest -q
+
+  deploy:
+    name: Build and deploy to Cloud Run
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.DEPLOY_SA }}
+
+      - uses: google-github-actions/setup-gcloud@v3
+
+      - name: Build and push the image
+        run: |
+          gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+          docker build -t "$IMAGE:$GITHUB_SHA" .
+          docker push "$IMAGE:$GITHUB_SHA"
+
+      # Only the image changes: memory, scaling, the bucket mount and env vars stay as set on the
+      # service (see CLAUDE.md for the full first deploy command).
+      - name: Deploy
+        run: gcloud run deploy "$SERVICE" --image "$IMAGE:$GITHUB_SHA" --region "$REGION" --project "$PROJECT_ID" --quiet
+
+      - name: Check the new revision answers
+        run: |
+          url=$(gcloud run services describe "$SERVICE" --region "$REGION" --project "$PROJECT_ID" --format 'value(status.url)')
+          curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 5 "$url/api/status" | head -c 300

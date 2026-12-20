@@ -1,6 +1,7 @@
 """FastAPI backend: predictions, comparisons, news search and chat with the agent.
 
-    python scripts/serve.py            # http://localhost:8000
+    python scripts/serve.py                          # http://localhost:8000, predicts at startup
+    SCOUT_SNAPSHOT=snapshot python scripts/serve.py  # loads a snapshot (snapshot.py) instead
 
 `create_app()` takes its dependencies as arguments so tests can pass fakes instead of the
 real model and OpenAI client.
@@ -8,20 +9,27 @@ real model and OpenAI client.
 
 from __future__ import annotations
 
+import threading
 import uuid
+from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Literal
 
 import pandas as pd
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import fpl_api
+from .auth import AuthError, SupabaseAuth
 from .data import ROOT
 from .difficulty import to_records as difficulty_records
+from .snapshot import Snapshot, SnapshotWatcher
+from .snapshot import model_card as results_model_card
 from .tools import ScoutTools, TeamError
 from .upcoming import HORIZON, Upcoming
 
@@ -60,6 +68,7 @@ class StatusResponse(BaseModel):
     gameweek: int
     first_kickoff: str = Field(description="ISO 8601 timestamp of the gameweek's first kickoff")
     data_through_gw: int = Field(description="Latest gameweek with results in the data")
+    updated_at: str | None = Field(None, description="ISO 8601: when these predictions were made")
     horizon_gameweeks: list[int] = Field(description="Gameweeks with predictions, the next one first")
     chat_available: bool
     news_available: bool
@@ -326,21 +335,6 @@ class FixturesResponse(BaseModel):
     teams: list[FixtureTeam]
 
 
-def _model_card() -> dict:
-    """Headline evaluation numbers from Day 2, read from results/ if they exist."""
-    scores, picks = ROOT / "results" / "day2_scores.csv", ROOT / "results" / "day2_picks.csv"
-    if not scores.exists():
-        return {}
-    s = pd.read_csv(scores)
-    s = s[s.subset == "relevant"].set_index("method")
-    card = {"test_season": "2025-26", "evaluation": "walk-forward, retrained before every gameweek",
-            "mae": {m: round(float(s.loc[m, "MAE"]), 3) for m in s.index}}
-    if picks.exists():
-        p = pd.read_csv(picks).set_index("method")
-        card["captain_points_per_gw"] = {m: round(float(p.loc[m, "captain_pts_per_GW"]), 2) for m in p.index}
-    return card
-
-
 def _frontend_file(dist: Path, path: str) -> Response:
     """A file from the built frontend, or index.html so the browser-side router can show the page.
 
@@ -358,14 +352,60 @@ def _frontend_file(dist: Path, path: str) -> Response:
     return FileResponse(index, headers={"Cache-Control": "no-cache"})
 
 
+@dataclass(frozen=True)
+class _Data:
+    """Everything a request reads. Swapped as one object when a new snapshot loads, so a request
+    that started on the old data finishes on it."""
+    up: Upcoming
+    tools: ScoutTools
+    card: dict
+    fixtures: dict
+    updated_at: str | None
+
+
 def create_app(upcoming: Upcoming, tools: ScoutTools,
                agent_factory: Callable[[], object] | None,
                frontend_dist: Path = FRONTEND_DIST,
-               fpl_client: object | None = None) -> FastAPI:
-    """fpl_client: anything with .get(path) -> JSON (default: the real FPL API), for loading teams."""
+               fpl_client: object | None = None,
+               ai_routes: bool = True,
+               fixtures: dict | None = None,
+               model_card: dict | None = None,
+               updated_at: str | None = None,
+               watcher: SnapshotWatcher | None = None,
+               auth: SupabaseAuth | None = None) -> FastAPI:
+    """fpl_client: anything with .get(path) -> JSON (default: the real FPL API), for loading teams.
+
+    ai_routes=False leaves /api/chat and /api/news out entirely (404), for the deployed build.
+    fixtures / model_card: from a snapshot; by default computed from `upcoming` and results/.
+    watcher: checks for a new snapshot on API requests (at most every few minutes) and swaps it in.
+    The chat agent keeps the tools it started with.
+    auth: if given, /api/team/analyze needs a Supabase sign-in token and logs a usage event.
+    """
     app = FastAPI(title="scout-iq", version="1.0")
     sessions: dict[str, object] = {}
-    card = _model_card()
+    live = [_Data(upcoming, tools, results_model_card() if model_card is None else model_card,
+                  difficulty_records(getattr(upcoming, "difficulty", None)) if fixtures is None else fixtures,
+                  updated_at)]
+    reloading = threading.Lock()
+
+    def reload_if_new() -> None:
+        if not reloading.acquire(blocking=False):   # another request is already checking
+            return
+        try:
+            snap: Snapshot | None = watcher.check()
+            if snap is not None:
+                old = live[0]
+                live[0] = _Data(snap.upcoming, ScoutTools(snap.upcoming, old.tools.news), snap.model_card,
+                                snap.fixtures, snap.meta["created_at"])
+        finally:
+            reloading.release()
+
+    if watcher is not None:
+        @app.middleware("http")
+        async def check_for_new_snapshot(request: Request, call_next):
+            if request.url.path.startswith("/api/"):
+                await run_in_threadpool(reload_if_new)
+            return await call_next(request)
 
     @app.get("/", include_in_schema=False)
     def index():
@@ -384,12 +424,13 @@ def create_app(upcoming: Upcoming, tools: ScoutTools,
 
     @app.get("/api/status", response_model=StatusResponse, response_model_exclude_unset=True)
     def status():
-        return {"season": upcoming.season, "gameweek": upcoming.gameweek,
-                "first_kickoff": upcoming.deadline.isoformat(),
-                "data_through_gw": upcoming.last_played_gw,
-                "horizon_gameweeks": list(upcoming.gameweeks),
+        d = live[0]
+        return {"season": d.up.season, "gameweek": d.up.gameweek,
+                "first_kickoff": d.up.deadline.isoformat(),
+                "data_through_gw": d.up.last_played_gw, "updated_at": d.updated_at,
+                "horizon_gameweeks": list(d.up.gameweeks),
                 "chat_available": agent_factory is not None,
-                "news_available": tools.news is not None, "model_card": card}
+                "news_available": d.tools.news is not None, "model_card": d.card}
 
     @app.get("/api/predictions", response_model=PredictionsResponse, response_model_exclude_unset=True)
     def predictions(position: str | None = None, max_price: float | None = Query(None, gt=0),
@@ -397,50 +438,57 @@ def create_app(upcoming: Upcoming, tools: ScoutTools,
                     include_unavailable: bool = False,
                     horizon: int = Query(1, ge=1, le=HORIZON, description="Gameweeks ahead (1 = next only)"),
                     rank_by: Literal["next", "horizon"] = "next"):
-        return tools.get_predictions(position, max_price, team, top_n, include_unavailable, horizon, rank_by)
+        return live[0].tools.get_predictions(position, max_price, team, top_n, include_unavailable, horizon, rank_by)
 
     @app.get("/api/compare", response_model=CompareResponse, response_model_exclude_unset=True)
     def compare(names: list[str] = Query(..., min_length=1, max_length=6),
                 horizon: int = Query(1, ge=1, le=HORIZON)):
-        return tools.compare_players(names, horizon)
+        return live[0].tools.compare_players(names, horizon)
 
-    @app.get("/api/news")
-    def news(q: str = Query(..., min_length=2), top_k: int = Query(5, ge=1, le=10)):
-        if tools.news is None:
-            raise HTTPException(503, "News search needs OPENAI_API_KEY.")
-        return tools.get_news(q, top_k)
+    if ai_routes:
+        @app.get("/api/news")
+        def news(q: str = Query(..., min_length=2), top_k: int = Query(5, ge=1, le=10)):
+            if live[0].tools.news is None:
+                raise HTTPException(503, "News search needs OPENAI_API_KEY.")
+            return live[0].tools.get_news(q, top_k)
 
-    @app.post("/api/chat", response_model=ChatResponse)
-    def chat(req: ChatRequest):
-        if agent_factory is None:
-            raise HTTPException(503, "Chat needs OPENAI_API_KEY in .env.")
-        sid = req.session_id if req.session_id in sessions else uuid.uuid4().hex
-        if sid not in sessions:
-            if len(sessions) >= MAX_SESSIONS:          # simple cap: forget the oldest conversation
-                sessions.pop(next(iter(sessions)))
-            sessions[sid] = agent_factory()
-        agent = sessions[sid]
-        team = req.team.model_dump() if req.team else None
-        try:
-            answer = agent.ask(req.message, team=team)
-        except Exception as e:                          # OpenAI down, bad key, rate limit...
-            raise HTTPException(502, f"The language model call failed: {type(e).__name__}") from e
-        return ChatResponse(session_id=sid, answer=answer, tools=agent.trace)
-
-    fixtures_payload = difficulty_records(getattr(upcoming, "difficulty", None))   # same for everyone
+        @app.post("/api/chat", response_model=ChatResponse)
+        def chat(req: ChatRequest):
+            if agent_factory is None:
+                raise HTTPException(503, "Chat needs OPENAI_API_KEY in .env.")
+            sid = req.session_id if req.session_id in sessions else uuid.uuid4().hex
+            if sid not in sessions:
+                if len(sessions) >= MAX_SESSIONS:          # simple cap: forget the oldest conversation
+                    sessions.pop(next(iter(sessions)))
+                sessions[sid] = agent_factory()
+            agent = sessions[sid]
+            team = req.team.model_dump() if req.team else None
+            try:
+                answer = agent.ask(req.message, team=team)
+            except Exception as e:                          # OpenAI down, bad key, rate limit...
+                raise HTTPException(502, f"The language model call failed: {type(e).__name__}") from e
+            return ChatResponse(session_id=sid, answer=answer, tools=agent.trace)
 
     @app.get("/api/fixtures", response_model=FixturesResponse)
-    def fixtures():
-        return fixtures_payload
+    def fixtures():   # (shadows the argument, which is only read above)
+        return live[0].fixtures
 
     @app.get("/api/players", response_model=PlayersResponse)
     def players():
-        return {"gameweeks": tools.gameweeks, "players": tools.player_list()}
+        t = live[0].tools
+        return {"gameweeks": t.gameweeks, "players": t.player_list()}
 
     @app.post("/api/team/analyze", response_model=TeamAnalysis, response_model_by_alias=True)
-    def analyze_team(req: TeamRequest):
+    def analyze_team(req: TeamRequest, request: Request, background: BackgroundTasks):
+        user = None
+        if auth is not None:
+            try:
+                user = auth.verify(request.headers.get("authorization"))
+            except AuthError as e:
+                raise HTTPException(401, str(e), headers={"WWW-Authenticate": "Bearer"}) from e
         if (req.team_id is None) == (req.player_ids is None):
             raise HTTPException(422, "Send either team_id or player_ids.")
+        tools = live[0].tools      # one snapshot for the whole request
         entry = None
         if req.team_id is not None:
             client = fpl_client or fpl_api.FplClient(retries=2)
@@ -463,27 +511,52 @@ def create_app(upcoming: Upcoming, tools: ScoutTools,
                                      allow_club_overflow=entry is not None)
         except TeamError as e:
             raise HTTPException(422, "Invalid squad: " + " ".join(e.errors)) from e
-        return {"source": "fpl" if entry else "manual",
-                "entry": vars(entry) if entry else None, "player_ids": ids, **res}
+        source = "fpl" if entry else "manual"
+        if user is not None:   # after the response is sent
+            background.add_task(auth.log_event, user, "team_analysis", live[0].up.gameweek, source)
+        return {"source": source, "entry": vars(entry) if entry else None, "player_ids": ids, **res}
 
     return app
 
 
+def ai_enabled() -> bool:
+    """SCOUT_AI=off turns the chat agent and news search off, even with an OpenAI key (deployment)."""
+    import os
+    return os.getenv("SCOUT_AI", "on").strip().lower() not in ("off", "0", "false", "no")
+
+
 def build_default_app() -> FastAPI:
-    """Real app: model predictions + OpenAI (if a key is configured)."""
+    """Real app: predictions (from SCOUT_SNAPSHOT if set, else made now from data/raw and the model)
+    + OpenAI (if a key is configured and SCOUT_AI isn't off)."""
     import os
 
-    from dotenv import load_dotenv
-
-    from .agent import ScoutAgent
-    from .news import NewsIndex
-    from .upcoming import predict_next_gameweek
-
-    load_dotenv(ROOT / ".env")
-    up = predict_next_gameweek()
+    try:                                   # python-dotenv is a training/AI requirement only
+        from dotenv import load_dotenv
+        load_dotenv(ROOT / ".env")
+    except ImportError:
+        pass
+    snap_dir = os.getenv("SCOUT_SNAPSHOT")
+    if snap_dir:
+        from .snapshot import read_snapshot
+        watcher = SnapshotWatcher(snap_dir, every=float(os.getenv("SCOUT_RELOAD_SECONDS", "300")))
+        snap = read_snapshot(snap_dir)
+        up = snap.upcoming
+        data = {"fixtures": snap.fixtures, "model_card": snap.model_card, "updated_at": snap.meta["created_at"],
+                "watcher": watcher}
+    else:
+        from .upcoming import predict_next_gameweek
+        up = predict_next_gameweek()
+        data = {"updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    from .auth import from_env
+    data["auth"] = from_env()   # SUPABASE_URL + SUPABASE_ANON_KEY: sign-in required for team analysis
+    if not ai_enabled():
+        return create_app(up, ScoutTools(up), None, ai_routes=False, **data)
     if os.getenv("OPENAI_API_KEY"):
         from openai import OpenAI
+
+        from .agent import ScoutAgent
+        from .news import NewsIndex
         client = OpenAI()
         tools = ScoutTools(up, NewsIndex.build(up.players, client))
-        return create_app(up, tools, lambda: ScoutAgent(tools, client))
-    return create_app(up, ScoutTools(up), None)
+        return create_app(up, tools, lambda: ScoutAgent(tools, client), **data)
+    return create_app(up, ScoutTools(up), None, **data)

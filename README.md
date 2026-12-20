@@ -83,7 +83,7 @@ flowchart LR
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements.txt      # requirements-serve.txt alone is enough to run the API
 cp .env.example .env                 # add OPENAI_API_KEY (for chat and news search)
 
 python scripts/download_data.py      # past seasons + current season, ~1 min
@@ -92,6 +92,8 @@ python scripts/train_evaluate.py     # -> results/day2_model.md, models/lgbm.txt
 
 cd frontend && npm ci && npm run build && cd ..   # needs Node 24 (frontend/.nvmrc)
 python scripts/serve.py              # app at http://localhost:8000, API docs at /docs
+SCOUT_AI=off python scripts/serve.py # same app without chat or news search (as deployed)
+python scripts/export_snapshot.py    # predictions -> snapshot/; then SCOUT_SNAPSHOT=snapshot serves only that
 pytest                               # backend tests, no API key or network needed
 ```
 
