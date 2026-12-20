@@ -36,6 +36,8 @@ env:
   BUCKET: scoutiq-518319-snapshots
   WIF_PROVIDER: projects/147381838345/locations/global/workloadIdentityPools/github/providers/scout-iq
   UPDATE_SA: github-update@scoutiq-518319.iam.gserviceaccount.com
+  SUPABASE_URL: https://fhqmnrbuildmsisrundm.supabase.co
+  SUPABASE_ANON_KEY: sb_publishable_G4HPDmP-eQjHA1rDXzp6Og_wuHw0T65   # public by design
 
 jobs:
   update:
@@ -51,6 +53,14 @@ jobs:
           service_account: ${{ env.UPDATE_SA }}
 
       - uses: google-github-actions/setup-gcloud@v3
+
+      # Supabase pauses a free project after a week without database activity: a read keeps it awake.
+      # (Row-level security returns nothing to the public key; the query itself is what counts.)
+      - name: Keep Supabase awake
+        continue-on-error: true
+        run: |
+          curl --fail --silent --show-error --max-time 20 -o /dev/null \
+            -H "apikey: $SUPABASE_ANON_KEY" "$SUPABASE_URL/rest/v1/profiles?select=id&limit=1"
 
       - name: Read the live snapshot and saved state
         id: state

@@ -52,6 +52,16 @@ Frontend on Vercel (project `scout-iq-pink`, Root Directory `frontend`; producti
 https://scout-iq-pink.vercel.app, a preview per push): `frontend/vercel.json` rewrites `/api/*` to the
 Cloud Run URL (so no CORS) and everything else to `index.html`; Node from `package.json` engines (24.x);
 Vercel Web Analytics via `<Analytics />` in `main.tsx`.
+Accounts: Supabase project `fhqmnrbuildmsisrundm` (EU). Browser: supabase-js (`lib/supabase.ts`, PKCE),
+URL + publishable key in `frontend/.env.production` (public by design; `npm run dev` and tests have no
+accounts, so every page is open). `features/auth/`: `session.ts` (`useAuth`, signing out clears the saved
+team), `AuthPages.tsx` (sign in/up, Google, reset, `RequireAuth` on My team + Paths, header `AccountLink`),
+`profile.ts` (`profiles.fpl_team_id`: saved on load by ID, auto-loaded when no team is loaded). `apiFetch`
+sends `Authorization: Bearer`. API: `auth.py` checks the token against the project's JWKS (ES256) on
+`/api/team/analyze` when `SUPABASE_URL` + `SUPABASE_ANON_KEY` are set (else open), and inserts one
+`events` row per analysis with the user's own token (no service_role key anywhere). Tables + row-level
+security: `supabase/migrations/0001_profiles_and_events.sql` (run in the SQL editor; usage queries at
+its end). The update job pings Supabase so the free project isn't paused.
 Fixture difficulty: played matches' xG -> `difficulty.py` (inside `predict_upcoming`) -> `/api/fixtures`.
 My team: FPL entry endpoints (`fpl_api.fetch_entry_team`) or 15 hand-picked ids -> `team.py`
 (per-GW xPts from `Upcoming.by_gw`) -> `POST /api/team/analyze` and the agent's `analyze_my_team`.
@@ -223,7 +233,9 @@ gcloud run deploy scout-iq-api --region europe-north1 --image europe-north1-dock
   ~3 min, quick ~40 s + install); live API reloaded an uploaded snapshot in ~4 min with no redeploy.
   Neither workflow has run on GitHub yet (they only run from `main`): the first run also tells whether
   FPL answers GitHub's servers. Phase 5: Vercel project imported (2026-12-20); production needs the
-  release to `main` for `vercel.json`. Next: phase 6 (Supabase accounts).
+  release to `main` for `vercel.json`. Phase 6 (2026-12-20): accounts code done and tested; Supabase
+  dashboard setup (tables, redirect URLs, Google provider) is Axel's. Privacy page moved here from phase 7
+  (Google's consent screen needs its address); it still lacks a contact address and Delete account.
 - **Frontend redesign done and merged into `development`** (PR #13 + follow-ups), built on `design/predictions-exploration` (from
   `development`); tag `pre-redesign-baseline` = the original UI. Predictions is done (2026-12-17): top 20
   list with shirts + player card (xPts, 5-GW trend, fixtures), name search, header logo "ScoutIQ".
@@ -377,3 +389,8 @@ gcloud run deploy scout-iq-api --region europe-north1 --image europe-north1-dock
   git (`lgbm_meta.json`); only weights live in the bucket. The job runs every 3 h and decides itself
   (stdlib check first), instead of several cron lines. The API checks for a new snapshot on requests,
   not a background thread: Cloud Run gives no CPU between requests.
+- 2026-12-20: Sign-in tokens are checked in the API against Supabase's public keys (PyJWT + JWKS,
+  asymmetric algorithms only), not by calling Supabase per request. Usage events are written by the API
+  with the user's own token under row-level security, so no Supabase secret exists in any service.
+  Only `/api/team/analyze` needs an account: the planner and Paths compute in the browser, and
+  predictions, compare and fixtures stay open.
