@@ -1,0 +1,100 @@
+"""Snapshot round trip: an API loaded from a snapshot answers exactly like one built from the predictions."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pandas as pd
+import pytest
+from fastapi.testclient import TestClient
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from scout_iq.api import create_app  # noqa: E402
+from scout_iq.snapshot import model_settings, read_snapshot, write_snapshot  # noqa: E402
+from scout_iq.tools import ScoutTools  # noqa: E402
+from team_data import upcoming  # noqa: E402
+
+FIXTURES = {"gameweeks": [11, 12], "league_xg": 1.4, "home_factor": 1.1, "half_life": 12.0,
+            "prior_matches": 5.0, "teams": []}
+CARD = {"test_season": "2025-26", "mae": {"LightGBM": 1.9}}
+CREATED = datetime(2026, 11, 20, 9, 30, tzinfo=timezone.utc)
+
+
+def _write(tmp_path: Path):
+    up, ids = upcoming()
+    meta = write_snapshot(up, FIXTURES, tmp_path / "snap", card=CARD, model={"n_estimators": 117},
+                          created_at=CREATED)
+    return up, ids, meta
+
+
+def test_round_trip_keeps_every_table(tmp_path):
+    up, _, meta = _write(tmp_path)
+    assert meta == {"version": 1, "season": "2026-27", "gameweek": 11,
+                    "first_kickoff": "2026-11-21T00:00:00+00:00", "data_through_gw": 10,
+                    "gameweeks": [11, 12], "players": len(up.players), "created_at": "2026-11-20T09:30:00+00:00"}
+    snap = read_snapshot(tmp_path / "snap")
+    for name in ("predictions", "by_gw", "players"):
+        pd.testing.assert_frame_equal(getattr(snap.upcoming, name), getattr(up, name).reset_index(drop=True))
+    assert (snap.upcoming.season, snap.upcoming.gameweek, snap.upcoming.gameweeks) == ("2026-27", 11, [11, 12])
+    assert snap.upcoming.deadline == up.deadline and snap.upcoming.last_played_gw == 10
+    assert snap.fixtures == FIXTURES and snap.model_card == CARD and snap.meta == meta
+
+
+def test_api_from_snapshot_answers_the_same(tmp_path):
+    up, ids, _ = _write(tmp_path)
+    snap = read_snapshot(tmp_path / "snap")
+    live = TestClient(create_app(up, ScoutTools(up), None, fixtures=FIXTURES, model_card=CARD))
+    s = snap.upcoming
+    loaded = TestClient(create_app(s, ScoutTools(s), None, fixtures=snap.fixtures, model_card=snap.model_card,
+                                   updated_at=snap.meta["created_at"]))
+    for path, kw in [("/api/predictions", {"params": {"horizon": 2, "top_n": 30, "include_unavailable": True}}),
+                     ("/api/compare", {"params": {"names": ["Gk1", "Def0"], "horizon": 2}}),
+                     ("/api/players", {}), ("/api/fixtures", {})]:
+        assert loaded.get(path, **kw).json() == live.get(path, **kw).json(), path
+    body = {"player_ids": ids, "bank": 1.5}
+    assert loaded.post("/api/team/analyze", json=body).status_code == 200
+    assert loaded.post("/api/team/analyze", json=body).json() == live.post("/api/team/analyze", json=body).json()
+    status = loaded.get("/api/status").json()
+    assert status["updated_at"] == "2026-11-20T09:30:00+00:00" and status["data_through_gw"] == 10
+    assert status["model_card"] == CARD
+
+
+def test_rewrite_replaces_the_old_snapshot(tmp_path):
+    _write(tmp_path)
+    up, _ = upcoming()
+    up.season = "2027-28"
+    write_snapshot(up, FIXTURES, tmp_path / "snap")
+    assert read_snapshot(tmp_path / "snap").meta["season"] == "2027-28"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["snap"]       # no .tmp / .old left behind
+
+
+def test_missing_or_newer_snapshot_is_refused(tmp_path):
+    with pytest.raises(FileNotFoundError, match="export_snapshot"):
+        read_snapshot(tmp_path / "nothing")
+    _write(tmp_path)
+    meta = tmp_path / "snap" / "meta.json"
+    meta.write_text(json.dumps({**json.loads(meta.read_text()), "version": 99}))
+    with pytest.raises(ValueError, match="version 99"):
+        read_snapshot(tmp_path / "snap")
+
+
+def test_model_settings_drops_feature_lists(tmp_path):
+    p = tmp_path / "lgbm_meta.json"
+    p.write_text(json.dumps({"features": ["a", "b"], "defcon_features": ["a", "b", "c"], "n_estimators": 117}))
+    assert model_settings(p) == {"n_estimators": 117, "n_features": 2, "defcon_split": True}
+    assert model_settings(tmp_path / "missing.json") == {}
+
+
+def test_serving_imports_no_training_or_ai_packages():
+    """The API image installs requirements-serve.txt only: api.py must import without these."""
+    src = Path(__file__).resolve().parents[1] / "src"
+    code = ("import sys; sys.path.insert(0, %r); import scout_iq.api, scout_iq.snapshot; "
+            "print(sorted(m for m in ('lightgbm', 'sklearn', 'matplotlib', 'openai', 'langsmith', 'dotenv') "
+            "if m in sys.modules))" % str(src))
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout
+    assert out.strip() == "[]"

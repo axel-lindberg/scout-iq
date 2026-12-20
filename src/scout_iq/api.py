@@ -1,6 +1,7 @@
 """FastAPI backend: predictions, comparisons, news search and chat with the agent.
 
-    python scripts/serve.py            # http://localhost:8000
+    python scripts/serve.py                          # http://localhost:8000, predicts at startup
+    SCOUT_SNAPSHOT=snapshot python scripts/serve.py  # loads a snapshot (snapshot.py) instead
 
 `create_app()` takes its dependencies as arguments so tests can pass fakes instead of the
 real model and OpenAI client.
@@ -9,6 +10,7 @@ real model and OpenAI client.
 from __future__ import annotations
 
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Literal
 
@@ -22,6 +24,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from . import fpl_api
 from .data import ROOT
 from .difficulty import to_records as difficulty_records
+from .snapshot import model_card as results_model_card
 from .tools import ScoutTools, TeamError
 from .upcoming import HORIZON, Upcoming
 
@@ -60,6 +63,7 @@ class StatusResponse(BaseModel):
     gameweek: int
     first_kickoff: str = Field(description="ISO 8601 timestamp of the gameweek's first kickoff")
     data_through_gw: int = Field(description="Latest gameweek with results in the data")
+    updated_at: str | None = Field(None, description="ISO 8601: when these predictions were made")
     horizon_gameweeks: list[int] = Field(description="Gameweeks with predictions, the next one first")
     chat_available: bool
     news_available: bool
@@ -326,21 +330,6 @@ class FixturesResponse(BaseModel):
     teams: list[FixtureTeam]
 
 
-def _model_card() -> dict:
-    """Headline evaluation numbers from Day 2, read from results/ if they exist."""
-    scores, picks = ROOT / "results" / "day2_scores.csv", ROOT / "results" / "day2_picks.csv"
-    if not scores.exists():
-        return {}
-    s = pd.read_csv(scores)
-    s = s[s.subset == "relevant"].set_index("method")
-    card = {"test_season": "2025-26", "evaluation": "walk-forward, retrained before every gameweek",
-            "mae": {m: round(float(s.loc[m, "MAE"]), 3) for m in s.index}}
-    if picks.exists():
-        p = pd.read_csv(picks).set_index("method")
-        card["captain_points_per_gw"] = {m: round(float(p.loc[m, "captain_pts_per_GW"]), 2) for m in p.index}
-    return card
-
-
 def _frontend_file(dist: Path, path: str) -> Response:
     """A file from the built frontend, or index.html so the browser-side router can show the page.
 
@@ -362,14 +351,18 @@ def create_app(upcoming: Upcoming, tools: ScoutTools,
                agent_factory: Callable[[], object] | None,
                frontend_dist: Path = FRONTEND_DIST,
                fpl_client: object | None = None,
-               ai_routes: bool = True) -> FastAPI:
+               ai_routes: bool = True,
+               fixtures: dict | None = None,
+               model_card: dict | None = None,
+               updated_at: str | None = None) -> FastAPI:
     """fpl_client: anything with .get(path) -> JSON (default: the real FPL API), for loading teams.
 
     ai_routes=False leaves /api/chat and /api/news out entirely (404), for the deployed build.
+    fixtures / model_card: from a snapshot; by default computed from `upcoming` and results/.
     """
     app = FastAPI(title="scout-iq", version="1.0")
     sessions: dict[str, object] = {}
-    card = _model_card()
+    card = results_model_card() if model_card is None else model_card
 
     @app.get("/", include_in_schema=False)
     def index():
@@ -390,7 +383,7 @@ def create_app(upcoming: Upcoming, tools: ScoutTools,
     def status():
         return {"season": upcoming.season, "gameweek": upcoming.gameweek,
                 "first_kickoff": upcoming.deadline.isoformat(),
-                "data_through_gw": upcoming.last_played_gw,
+                "data_through_gw": upcoming.last_played_gw, "updated_at": updated_at,
                 "horizon_gameweeks": list(upcoming.gameweeks),
                 "chat_available": agent_factory is not None,
                 "news_available": tools.news is not None, "model_card": card}
@@ -432,7 +425,8 @@ def create_app(upcoming: Upcoming, tools: ScoutTools,
                 raise HTTPException(502, f"The language model call failed: {type(e).__name__}") from e
             return ChatResponse(session_id=sid, answer=answer, tools=agent.trace)
 
-    fixtures_payload = difficulty_records(getattr(upcoming, "difficulty", None))   # same for everyone
+    fixtures_payload = (difficulty_records(getattr(upcoming, "difficulty", None))   # same for everyone
+                        if fixtures is None else fixtures)
 
     @app.get("/api/fixtures", response_model=FixturesResponse)
     def fixtures():
@@ -481,19 +475,27 @@ def ai_enabled() -> bool:
 
 
 def build_default_app() -> FastAPI:
-    """Real app: model predictions + OpenAI (if a key is configured and SCOUT_AI isn't off)."""
+    """Real app: predictions (from SCOUT_SNAPSHOT if set, else made now from data/raw and the model)
+    + OpenAI (if a key is configured and SCOUT_AI isn't off)."""
     import os
-
-    from .upcoming import predict_next_gameweek
 
     try:                                   # python-dotenv is a training/AI requirement only
         from dotenv import load_dotenv
         load_dotenv(ROOT / ".env")
     except ImportError:
         pass
-    up = predict_next_gameweek()
+    snap_dir = os.getenv("SCOUT_SNAPSHOT")
+    if snap_dir:
+        from .snapshot import read_snapshot
+        snap = read_snapshot(snap_dir)
+        up = snap.upcoming
+        data = {"fixtures": snap.fixtures, "model_card": snap.model_card, "updated_at": snap.meta["created_at"]}
+    else:
+        from .upcoming import predict_next_gameweek
+        up = predict_next_gameweek()
+        data = {"updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
     if not ai_enabled():
-        return create_app(up, ScoutTools(up), None, ai_routes=False)
+        return create_app(up, ScoutTools(up), None, ai_routes=False, **data)
     if os.getenv("OPENAI_API_KEY"):
         from openai import OpenAI
 
@@ -501,5 +503,5 @@ def build_default_app() -> FastAPI:
         from .news import NewsIndex
         client = OpenAI()
         tools = ScoutTools(up, NewsIndex.build(up.players, client))
-        return create_app(up, tools, lambda: ScoutAgent(tools, client))
-    return create_app(up, ScoutTools(up), None)
+        return create_app(up, tools, lambda: ScoutAgent(tools, client), **data)
+    return create_app(up, ScoutTools(up), None, **data)

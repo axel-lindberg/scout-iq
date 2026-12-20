@@ -90,10 +90,14 @@ def test_predictions_rows_keep_their_shape():
 
 def test_empty_model_card_stays_empty(monkeypatch):
     import scout_iq.api as api
-    monkeypatch.setattr(api, "_model_card", lambda: {})
+    monkeypatch.setattr(api, "results_model_card", lambda: {})
     up = _upcoming()
     s = TestClient(api.create_app(up, ScoutTools(up), None)).get("/api/status").json()
     assert s["model_card"] == {} and s["chat_available"] is False
+    assert s["updated_at"] is None
+    s = TestClient(api.create_app(up, ScoutTools(up), None, model_card={}, updated_at="2026-11-20T09:30:00+00:00")
+                   ).get("/api/status").json()
+    assert s["model_card"] == {} and s["updated_at"] == "2026-11-20T09:30:00+00:00"
 
 
 def test_openapi_describes_every_response():

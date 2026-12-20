@@ -1,0 +1,111 @@
+"""A snapshot: every prediction the API serves, written by the update job and read by the API.
+
+    python scripts/export_snapshot.py               # -> snapshot/
+    SCOUT_SNAPSHOT=snapshot python scripts/serve.py  # the API loads it instead of data/raw + the model
+
+The live API never trains or reads the raw data: it loads this folder, a few MB, in about a second.
+Files:
+    meta.json            season, gameweek, first kickoff, horizon, data through GW, created_at
+    predictions.parquet  Upcoming.predictions (one row per player: next GW + horizon totals)
+    by_gw.parquet        Upcoming.by_gw (one row per player per horizon gameweek)
+    players.parquet      Upcoming.players (every player, with FPL status and news)
+    fixtures.json        the /api/fixtures payload (difficulty.to_records)
+    model.json           the model card (headline evaluation) and the model's settings
+
+Only pandas and pyarrow are needed to read it, so the serving image needs no LightGBM.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pandas as pd
+
+from .data import ROOT
+from .upcoming import Upcoming
+
+VERSION = 1
+FRAMES = ("predictions", "by_gw", "players")
+DEFAULT_DIR = ROOT / "snapshot"
+
+
+@dataclass
+class Snapshot:
+    upcoming: Upcoming
+    fixtures: dict      # the /api/fixtures payload
+    model_card: dict    # headline evaluation numbers ({} if results/ was missing at export)
+    meta: dict          # meta.json
+
+
+def model_card(results: Path = ROOT / "results") -> dict:
+    """Headline evaluation numbers, read from results/day2_*.csv if they exist."""
+    scores, picks = results / "day2_scores.csv", results / "day2_picks.csv"
+    if not scores.exists():
+        return {}
+    s = pd.read_csv(scores)
+    s = s[s.subset == "relevant"].set_index("method")
+    card = {"test_season": "2025-26", "evaluation": "walk-forward, retrained before every gameweek",
+            "mae": {m: round(float(s.loc[m, "MAE"]), 3) for m in s.index}}
+    if picks.exists():
+        p = pd.read_csv(picks).set_index("method")
+        card["captain_points_per_gw"] = {m: round(float(p.loc[m, "captain_pts_per_GW"]), 2) for m in p.index}
+    return card
+
+
+def model_settings(meta_path: Path = ROOT / "models" / "lgbm_meta.json") -> dict:
+    """lgbm_meta.json without the long feature lists (their lengths instead)."""
+    if not meta_path.exists():
+        return {}
+    m = json.loads(meta_path.read_text())
+    out = {k: v for k, v in m.items() if k not in ("features", "defcon_features")}
+    out["n_features"] = len(m.get("features") or [])
+    out["defcon_split"] = bool(m.get("defcon_features"))
+    return out
+
+
+def write_snapshot(up: Upcoming, fixtures: dict, out_dir: Path = DEFAULT_DIR, card: dict | None = None,
+                   model: dict | None = None, created_at: datetime | None = None) -> dict:
+    """Write `up` to out_dir and return its meta. Written to a temporary folder first and then
+    swapped in, so a crash halfway leaves the previous snapshot whole."""
+    created = (created_at or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    meta = {"version": VERSION, "season": up.season, "gameweek": int(up.gameweek),
+            "first_kickoff": pd.Timestamp(up.deadline).isoformat(),
+            "data_through_gw": int(up.last_played_gw), "gameweeks": [int(g) for g in up.gameweeks],
+            "players": int(len(up.players)), "created_at": created.isoformat(timespec="seconds")}
+    out_dir = Path(out_dir)
+    tmp = out_dir.with_name(out_dir.name + ".tmp")
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir(parents=True)
+    for name in FRAMES:
+        getattr(up, name).to_parquet(tmp / f"{name}.parquet", index=False)
+    (tmp / "fixtures.json").write_text(json.dumps(fixtures))
+    (tmp / "model.json").write_text(json.dumps({"card": card or {}, "settings": model or {}}, indent=2))
+    (tmp / "meta.json").write_text(json.dumps(meta, indent=2))   # last: its presence marks a whole snapshot
+    old = out_dir.with_name(out_dir.name + ".old")
+    shutil.rmtree(old, ignore_errors=True)
+    if out_dir.exists():
+        out_dir.rename(old)
+    tmp.rename(out_dir)
+    shutil.rmtree(old, ignore_errors=True)
+    return meta
+
+
+def read_snapshot(path: Path | str) -> Snapshot:
+    path = Path(path)
+    if not (path / "meta.json").is_file():
+        raise FileNotFoundError(f"No snapshot in {path} (meta.json is missing). "
+                                "Run scripts/export_snapshot.py first.")
+    meta = json.loads((path / "meta.json").read_text())
+    if meta.get("version") != VERSION:
+        raise ValueError(f"Snapshot version {meta.get('version')} in {path}, this code reads {VERSION}.")
+    frames = {name: pd.read_parquet(path / f"{name}.parquet") for name in FRAMES}
+    up = Upcoming(season=meta["season"], gameweek=meta["gameweek"],
+                  deadline=pd.Timestamp(meta["first_kickoff"]), last_played_gw=meta["data_through_gw"],
+                  gameweeks=list(meta["gameweeks"]), **frames)
+    model = json.loads((path / "model.json").read_text())
+    return Snapshot(upcoming=up, fixtures=json.loads((path / "fixtures.json").read_text()),
+                    model_card=model.get("card", {}), meta=meta)

@@ -9,3 +9,8 @@ data/cache/
 node_modules/
 frontend/dist/
 frontend/coverage/
+
+# prediction snapshot (scripts/export_snapshot.py), served from a bucket in production
+snapshot/
+snapshot.tmp/
+snapshot.old/
