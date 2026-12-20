@@ -73,6 +73,27 @@ def test_rewrite_replaces_the_old_snapshot(tmp_path):
     assert sorted(p.name for p in tmp_path.iterdir()) == ["snap"]       # no .tmp / .old left behind
 
 
+def test_never_replaces_a_folder_that_isnt_a_snapshot(tmp_path):
+    up, _ = upcoming()
+    other = tmp_path / "raw"
+    other.mkdir()
+    (other / "keep.csv").write_text("x")
+    with pytest.raises(FileExistsError, match="isn't a snapshot"):
+        write_snapshot(up, FIXTURES, other)
+    assert (other / "keep.csv").read_text() == "x" and sorted(p.name for p in tmp_path.iterdir()) == ["raw"]
+    (tmp_path / "empty").mkdir()
+    write_snapshot(up, FIXTURES, tmp_path / "empty")          # an empty folder is fine
+    assert read_snapshot(tmp_path / "empty").meta["gameweek"] == 11
+
+
+def test_out_dir_dot_works(tmp_path, monkeypatch):
+    up, _ = upcoming()
+    (tmp_path / "snap").mkdir()
+    monkeypatch.chdir(tmp_path / "snap")
+    write_snapshot(up, FIXTURES, Path("."))
+    assert read_snapshot(tmp_path / "snap").meta["gameweek"] == 11
+
+
 def test_missing_or_newer_snapshot_is_refused(tmp_path):
     with pytest.raises(FileNotFoundError, match="export_snapshot"):
         read_snapshot(tmp_path / "nothing")

@@ -76,7 +76,10 @@ def write_snapshot(up: Upcoming, fixtures: dict, out_dir: Path = DEFAULT_DIR, ca
             "first_kickoff": pd.Timestamp(up.deadline).isoformat(),
             "data_through_gw": int(up.last_played_gw), "gameweeks": [int(g) for g in up.gameweeks],
             "players": int(len(up.players)), "created_at": created.isoformat(timespec="seconds")}
-    out_dir = Path(out_dir)
+    out_dir = Path(out_dir).resolve()      # resolve: "." has no name to put .tmp / .old after
+    if out_dir.exists() and any(out_dir.iterdir()) and not (out_dir / "meta.json").is_file():
+        # The old folder is deleted after the swap: never do that to a folder that isn't a snapshot.
+        raise FileExistsError(f"{out_dir} exists and isn't a snapshot (no meta.json): choose another folder.")
     tmp = out_dir.with_name(out_dir.name + ".tmp")
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True)
