@@ -33,6 +33,11 @@ const fake = vi.hoisted(() => {
         return Promise.resolve({ error: null });
       }),
     },
+    rpc: vi.fn((name: string) => {
+      if (name !== "delete_my_account") return Promise.resolve({ error: { message: "unknown function" } });
+      state.profile = null;
+      return Promise.resolve({ error: null });
+    }),
     from: (table: string) => ({
       select: () => ({
         eq: () => ({ maybeSingle: () => Promise.resolve({ data: table === "profiles" ? state.profile : null, error: null }) }),
@@ -140,5 +145,28 @@ describe("accounts (Google only)", () => {
     expect(await screen.findByText("Sample XI")).toBeInTheDocument();
     const loads = api.callsTo("/api/team/analyze").filter((c) => (c.body as { team_id?: number }).team_id === 1234567);
     expect(loads).toHaveLength(2);
+  });
+
+  it("shows the account and deletes it after a confirmation", async () => {
+    mockApi(base);
+    fake.state.profile = { fpl_team_id: 1234567 };
+    signedIn();
+    const { user, router } = renderApp("/");
+    await user.click(await screen.findByRole("link", { name: "fan@example.com" }));
+    expect(await screen.findByRole("heading", { name: "Your account" })).toBeInTheDocument();
+    expect(await screen.findByText("1234567")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Delete account…" }));
+    await user.click(screen.getByRole("button", { name: "Keep it" }));
+    expect(fake.client.rpc).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Delete account…" }));
+    await user.click(screen.getByRole("button", { name: "Yes, delete it" }));
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/");
+    });
+    expect(fake.client.rpc).toHaveBeenCalledWith("delete_my_account");
+    expect(fake.client.auth.signOut).toHaveBeenCalledWith({ scope: "local" });
+    expect(within(screen.getByRole("banner")).getByRole("link", { name: "Sign in" })).toBeInTheDocument();
   });
 });
