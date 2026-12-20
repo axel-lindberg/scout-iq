@@ -132,10 +132,12 @@ describe("accounts (Google only)", () => {
       expect(fake.state.upserts).toEqual([{ id: "user-1", fpl_team_id: 1234567 }]);
     });
 
+    window.localStorage.setItem("scout-iq.paths", "{}"); // a Paths tree built on this squad
     await user.click(screen.getByRole("button", { name: "Sign out" }));
     expect(await screen.findByRole("heading", { name: "Sign in to use My team" })).toBeInTheDocument();
     expect(window.localStorage.getItem("scout-iq.team")).toBeNull(); // nothing left for the next person
     expect(window.localStorage.getItem("scout-iq.teamId")).toBeNull();
+    expect(window.localStorage.getItem("scout-iq.paths")).toBeNull();
 
     // Back from Google, signed in again: the team comes from the account.
     fake.state.session = fake.session("fan@example.com");
@@ -168,5 +170,15 @@ describe("accounts (Google only)", () => {
     expect(fake.client.rpc).toHaveBeenCalledWith("delete_my_account");
     expect(fake.client.auth.signOut).toHaveBeenCalledWith({ scope: "local" });
     expect(within(screen.getByRole("banner")).getByRole("link", { name: "Sign in" })).toBeInTheDocument();
+  });
+
+  it("signing out from the account page goes home, not to sign-in", async () => {
+    mockApi(base);
+    signedIn();
+    const { user, router } = renderApp("/account");
+    await user.click(await within(screen.getByRole("main")).findByRole("button", { name: "Sign out" }));
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/");
+    });
   });
 });

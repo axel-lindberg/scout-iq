@@ -141,6 +141,7 @@ export function AccountPage() {
   const navigate = useNavigate();
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [leaving, setLeaving] = useState(false); // signing out or deleted: go home, not to sign-in
   const [error, setError] = useState<string | null>(null);
   if (auth.status === "off") return <Navigate to="/" replace />;
   if (auth.status === "loading")
@@ -149,7 +150,7 @@ export function AccountPage() {
         Checking your sign-in…
       </p>
     );
-  if (auth.status === "signed-out") return <Navigate to="/sign-in?next=%2Faccount" replace />;
+  if (auth.status === "signed-out") return <Navigate to={leaving ? "/" : "/sign-in?next=%2Faccount"} replace />;
 
   const deleteAccount = async () => {
     if (!supabase) return;
@@ -161,6 +162,7 @@ export function AccountPage() {
       setBusy(false);
       return;
     }
+    setLeaving(true);
     await supabase.auth.signOut({ scope: "local" }); // the account is gone: just forget the session here
     void navigate("/", { replace: true });
   };
@@ -178,6 +180,7 @@ export function AccountPage() {
         type="button"
         className="ui-btn-2 w-full"
         onClick={() => {
+          setLeaving(true);
           void supabase?.auth.signOut();
         }}
       >
