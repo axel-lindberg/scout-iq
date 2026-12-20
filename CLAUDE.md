@@ -191,7 +191,8 @@ gcloud run deploy scout-iq-api --region europe-north1 --image europe-north1-dock
   --service-account scout-iq-api@scoutiq-518319.iam.gserviceaccount.com --min-instances 0 --max-instances 2 \
   --memory 1Gi --cpu 1 --concurrency 40 --timeout 60 --execution-environment gen2 --allow-unauthenticated \
   --add-volume name=snapshots,type=cloud-storage,bucket=scoutiq-518319-snapshots,readonly=true \
-  --add-volume-mount volume=snapshots,mount-path=/snapshot
+  --add-volume-mount volume=snapshots,mount-path=/snapshot \
+  --update-env-vars SUPABASE_URL=https://fhqmnrbuildmsisrundm.supabase.co,SUPABASE_ANON_KEY=<publishable key>
 ```
 
 ## Rules that must not break
