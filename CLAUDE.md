@@ -78,6 +78,7 @@ My team: FPL entry endpoints (`fpl_api.fetch_entry_team`) or 15 hand-picked ids 
   system note when the user's squad changes and passes it to `analyze_my_team`.
 - `api.py`: FastAPI routes + Pydantic response models; serves `frontend/dist/`. Stateless except chat
   sessions: `/api/team/analyze` takes `team_id` or `player_ids` each time; `/api/players`, `/api/fixtures`.
+  `SCOUT_AI=off` (`ai_enabled()`) skips OpenAI and leaves the chat/news routes out (`ai_routes=False`).
 
 `frontend/src/`
 - `api/`: `client.ts` (fetch + ApiError), `endpoints.ts` (one function per route), `queries.ts`
@@ -86,7 +87,8 @@ My team: FPL entry endpoints (`fpl_api.fetch_entry_team`) or 15 hand-picked ids 
 - `pages/`: `ScoutPage` (predictions + chat), `MyTeamPage` (team + chat), `PathsPage`, `FixturesPage`, `NotFoundPage`.
 - `features/`: `predictions/` (ranked list + player card: `PlayerRow`, `PlayerDetail`, `Filters`,
   `usePredictionsState`, client-side name `search.ts` over `/api/players`), `compare/`, `chat/`
-  (`ChatPanel` inside `ChatLauncher`, a round button bottom right on Predictions and My team),
+  (`ChatPanel` inside `ChatLauncher`, a round button bottom right on Predictions and My team,
+  shown only when `/api/status` says `chat_available`),
   `fixtures/` (`FixturesPanel` table, `TeamPicker` dropdown, `useFixturesView` = data + URL state), `status/`, `team/` (`MyTeamPanel`: load by ID or `SquadBuilder`;
   `Planner` = `usePlan` (all planner state, no markup) + `Pitch` + `BuyList` + `parts.tsx` (stats,
   actions, transfer suggestions, weakest, squad table); `useDraftEditor` = pitch editing (select/swap,
@@ -117,6 +119,7 @@ My team: FPL entry endpoints (`fpl_api.fetch_entry_team`) or 15 hand-picked ids 
 
 ```bash
 source .venv/bin/activate && pip install -r requirements.txt     # setup (Python 3.10+)
+                                     # requirements-serve.txt = API only (no openai/langsmith/matplotlib)
 cd frontend && npm ci                                            # setup (Node 24, see .nvmrc)
 python scripts/download_data.py      # past seasons + current season
 python scripts/update.py             # weekly, after a gameweek finishes: download, rebuild, retrain
@@ -130,6 +133,7 @@ python scripts/train_evaluate.py --test-season 2026-27 --seed 1 --experiment NAM
 python scripts/train_evaluate.py --priors blend --prior-matches 3 --experiment NAME   # priors: off | raw | blend
 python scripts/compare_runs.py results/experiments/A results/experiments/B   # A - B with 95% interval (--gw 1-8)
 python scripts/serve.py              # API (+ built app) on :8000; reads data once at startup
+SCOUT_AI=off python scripts/serve.py # no agent or news; /api/chat and /api/news 404 (the deployed build)
 cd frontend && npm run dev           # dev UI on :5173, proxies /api to :8000
 pytest -q                            # backend tests, no network or API key
 cd frontend && npm run typecheck && npm run lint && npm run test && npm run build   # build -> dist/
@@ -168,6 +172,8 @@ cd frontend && npm run gen:api       # after changing an API response model
 
 ## Current status
 
+- **Deployment** (branch `deployment`, plan in `scout-iq deployment plan.md`): phase 1 done (AI off
+  with `SCOUT_AI=off`, serving requirements split). Next: phase 2, a prediction snapshot for the API.
 - **Frontend redesign done and merged into `development`** (PR #13 + follow-ups), built on `design/predictions-exploration` (from
   `development`); tag `pre-redesign-baseline` = the original UI. Predictions is done (2026-12-17): top 20
   list with shirts + player card (xPts, 5-GW trend, fixtures), name search, header logo "ScoutIQ".
