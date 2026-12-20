@@ -55,10 +55,12 @@ Vercel Web Analytics via `<Analytics />` in `main.tsx`.
 Accounts: Supabase project `fhqmnrbuildmsisrundm` (EU). Browser: supabase-js (`lib/supabase.ts`, PKCE),
 URL + publishable key in `frontend/.env.production` (public by design; `npm run dev` and tests have no
 accounts, so every page is open). `features/auth/`: `session.ts` (`useAuth`, signing out clears the saved
-team), `AuthPages.tsx` (Google only: `/sign-in`, `RequireAuth` on My team + Paths, header `AccountLink`),
+team), `AuthPages.tsx` (Google only: `/sign-in`, `RequireAuth` on My team + Paths, header `AccountLink`,
+  `/account` with Delete account = `rpc('delete_my_account')`, `supabase/migrations/0002`),
 `profile.ts` (`profiles.fpl_team_id`: saved on load by ID, auto-loaded when no team is loaded). `apiFetch`
 sends `Authorization: Bearer`. API: `auth.py` checks the token against the project's JWKS (ES256) on
-`/api/team/analyze` when `SUPABASE_URL` + `SUPABASE_ANON_KEY` are set (else open), and inserts one
+`/api/team/analyze` when `SUPABASE_URL` + `SUPABASE_ANON_KEY` are set (else open; then 60 a minute per
+  user, `RateLimiter`, 429 + Retry-After), and inserts one
 `events` row per analysis with the user's own token (no service_role key anywhere). Tables + row-level
 security: `supabase/migrations/0001_profiles_and_events.sql` (run in the SQL editor; usage queries at
 its end). The update job pings Supabase so the free project isn't paused.
@@ -119,8 +121,8 @@ My team: FPL entry endpoints (`fpl_api.fetch_entry_team`) or 15 hand-picked ids 
 `frontend/src/`
 - `api/`: `client.ts` (fetch + ApiError), `endpoints.ts` (one function per route), `queries.ts`
   (TanStack Query hooks), `schema.gen.ts` (generated, never edit by hand).
-- `app/`: `routes.tsx` (all pages), `Layout.tsx` (header + outlet).
-- `pages/`: `ScoutPage` (predictions + chat), `MyTeamPage` (team + chat), `PathsPage`, `FixturesPage`, `NotFoundPage`.
+- `app/`: `routes.tsx` (all pages), `Layout.tsx` (header + outlet + footer: not-affiliated line, Privacy).
+- `pages/`: `ScoutPage` (predictions + chat), `MyTeamPage` (team + chat), `PathsPage`, `FixturesPage`, `PrivacyPage`, `NotFoundPage`.
 - `features/`: `predictions/` (ranked list + player card: `PlayerRow`, `PlayerDetail`, `Filters`,
   `usePredictionsState`, client-side name `search.ts` over `/api/players`), `compare/`, `chat/`
   (`ChatPanel` inside `ChatLauncher`, a round button bottom right on Predictions and My team,
@@ -133,7 +135,6 @@ My team: FPL entry endpoints (`fpl_api.fetch_entry_team`) or 15 hand-picked ids 
 - `components/` (Card, Tooltip, AvailabilityBadge, `Shirt`, `Badge`; `ui/`: Segmented, Tag/FixtureTags,
   SectionHead, SearchBox, TrendChart, MultiTrendChart), `lib/`: `kits.ts` (our own drawn kits per team
   `code`: colours, stripes, collar, trims; `Shirt` renders them as inline SVG),
-  `badges.ts` (the only club-badge URL: PL square PNGs, not the uneven SVGs),
   `teamStore.ts` (loaded squad + saved plan with a squad/lineup per GW in localStorage; the chat sends
   the first GW's planned squad),
   `squad.ts` (squad rules), `plan.ts` (pure draft logic: slots, swaps, armband, per-GW transfers,
@@ -222,8 +223,8 @@ gcloud run deploy scout-iq-api --region europe-north1 --image europe-north1-dock
 - Frontend: TanStack Query for every call, Tailwind tokens from `styles.css`, accessible markup.
 - Shirts are our own SVG drawings (`lib/kits.ts`, keyed by team `code`, not id): no crests, sponsors or
   maker marks (three shoulder stripes become one band). A promoted club needs a kit there, else it gets
-  the plain grey shirt. Club badges are still Premier League images, hotlinked via `lib/badges.ts`;
-  never commit them, and swap in own art there before hosting publicly.
+  the plain grey shirt. No club crests or other Premier League images anywhere (the site is public):
+  `components/Badge` (Fixtures, team picker) draws the club's shirt in a square box.
 
 ## Current status
 
@@ -231,14 +232,14 @@ gcloud run deploy scout-iq-api --region europe-north1 --image europe-north1-dock
   https://scout-iq-pink.vercel.app. First runs on `main` passed: deploy (tests, WIF sign-in, Cloud Run) and
   a manual quick update (FPL answers GitHub's runners; live API reloaded the snapshot in ~3 min). Google
   sign-in works for test users only until the consent screen is published (needs the live `/privacy`).
-  Next: phase 7 on `deployment` (footer, delete account, rate limiting, privacy contact, README, publish
-  Google); then the launch checklist at the end of the plan.
+  Phase 7 on `deployment`: footer (not-affiliated + Privacy), Account page with Delete account, rate
+  limit, club marks drawn by us (no PL images), README section. Then: publish Google, launch checklist.
 - **Frontend redesign done and merged into `development`** (PR #13 + follow-ups), built on `design/predictions-exploration` (from
   `development`); tag `pre-redesign-baseline` = the original UI. Predictions is done (2026-12-17): top 20
   list with shirts + player card (xPts, 5-GW trend, fixtures), name search, header logo "ScoutIQ".
   My team is done (2026-12-17): green pitch + sticky side panel (points, share of the perfect team per
   GW, transfers, bank, Save/Optimise/Reset), suggestions, weakest and squad table below; the chat is a
-  launcher button. Fixtures is done (2026-12-17), with club badges. The Predictions variants are in
+  launcher button. Fixtures is done (2026-12-17), with club shirts as marks. The Predictions variants are in
   git history only.
 - Compare (Predictions): 2-4 players, a five-row table (next GW, next 5, per £m, form, minutes; best
   in bold) beside one line chart of xPts per GW (`MultiTrendChart`: 3 validated hues + grey, a marker
