@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -15,7 +16,7 @@ from fastapi.testclient import TestClient
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from scout_iq.api import create_app  # noqa: E402
-from scout_iq.snapshot import model_settings, read_snapshot, write_snapshot  # noqa: E402
+from scout_iq.snapshot import DATA_FILES, model_settings, read_snapshot, write_snapshot  # noqa: E402
 from scout_iq.tools import ScoutTools  # noqa: E402
 from team_data import upcoming  # noqa: E402
 
@@ -36,7 +37,9 @@ def test_round_trip_keeps_every_table(tmp_path):
     up, _, meta = _write(tmp_path)
     assert meta == {"version": 1, "season": "2026-27", "gameweek": 11,
                     "first_kickoff": "2026-11-21T00:00:00+00:00", "data_through_gw": 10,
-                    "gameweeks": [11, 12], "players": len(up.players), "created_at": "2026-11-20T09:30:00+00:00"}
+                    "gameweeks": [11, 12], "players": len(up.players), "created_at": "2026-11-20T09:30:00+00:00",
+                    "files": meta["files"]}
+    assert sorted(meta["files"]) == sorted(DATA_FILES) and all(len(h) == 64 for h in meta["files"].values())
     snap = read_snapshot(tmp_path / "snap")
     for name in ("predictions", "by_gw", "players"):
         pd.testing.assert_frame_equal(getattr(snap.upcoming, name), getattr(up, name).reset_index(drop=True))
@@ -101,6 +104,23 @@ def test_missing_or_newer_snapshot_is_refused(tmp_path):
     meta = tmp_path / "snap" / "meta.json"
     meta.write_text(json.dumps({**json.loads(meta.read_text()), "version": 99}))
     with pytest.raises(ValueError, match="version 99"):
+        read_snapshot(tmp_path / "snap")
+
+
+def test_a_mixed_snapshot_is_refused(tmp_path):
+    """A half-finished upload: one new file next to the old meta.json."""
+    up, _, _ = _write(tmp_path)
+    up.predictions = up.predictions.assign(xpts=up.predictions["xpts"] + 1)
+    write_snapshot(up, FIXTURES, tmp_path / "new")
+    shutil.copy(tmp_path / "new" / "predictions.parquet", tmp_path / "snap" / "predictions.parquet")
+    with pytest.raises(ValueError, match="predictions.parquet .* doesn't match meta.json"):
+        read_snapshot(tmp_path / "snap")
+    shutil.copy(tmp_path / "new" / "meta.json", tmp_path / "snap" / "meta.json")   # still mixed
+    with pytest.raises(ValueError, match="doesn't match meta.json"):
+        read_snapshot(tmp_path / "snap")
+    meta = tmp_path / "snap" / "meta.json"
+    meta.write_text(json.dumps({k: v for k, v in json.loads(meta.read_text()).items() if k != "files"}))
+    with pytest.raises(ValueError, match="checksums"):
         read_snapshot(tmp_path / "snap")
 
 

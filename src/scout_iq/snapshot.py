@@ -13,10 +13,16 @@ Files:
     model.json           the model card (headline evaluation) and the model's settings
 
 Only pandas and pyarrow are needed to read it, so the serving image needs no LightGBM.
+
+meta.json lists every other file's SHA-256. A bucket upload copies files one at a time, so a reader
+can meet new files next to old ones: read_snapshot refuses any file that doesn't match its meta.json.
+Upload meta.json last.
 """
 
 from __future__ import annotations
 
+import hashlib
+import io
 import json
 import shutil
 from dataclasses import dataclass
@@ -30,6 +36,7 @@ from .upcoming import Upcoming
 
 VERSION = 1
 FRAMES = ("predictions", "by_gw", "players")
+DATA_FILES = tuple(f"{name}.parquet" for name in FRAMES) + ("fixtures.json", "model.json")
 DEFAULT_DIR = ROOT / "snapshot"
 
 
@@ -87,6 +94,7 @@ def write_snapshot(up: Upcoming, fixtures: dict, out_dir: Path = DEFAULT_DIR, ca
         getattr(up, name).to_parquet(tmp / f"{name}.parquet", index=False)
     (tmp / "fixtures.json").write_text(json.dumps(fixtures))
     (tmp / "model.json").write_text(json.dumps({"card": card or {}, "settings": model or {}}, indent=2))
+    meta["files"] = {f: hashlib.sha256((tmp / f).read_bytes()).hexdigest() for f in DATA_FILES}
     (tmp / "meta.json").write_text(json.dumps(meta, indent=2))   # last: its presence marks a whole snapshot
     old = out_dir.with_name(out_dir.name + ".old")
     shutil.rmtree(old, ignore_errors=True)
@@ -105,10 +113,19 @@ def read_snapshot(path: Path | str) -> Snapshot:
     meta = json.loads((path / "meta.json").read_text())
     if meta.get("version") != VERSION:
         raise ValueError(f"Snapshot version {meta.get('version')} in {path}, this code reads {VERSION}.")
-    frames = {name: pd.read_parquet(path / f"{name}.parquet") for name in FRAMES}
+    expected = meta.get("files")
+    if not isinstance(expected, dict) or set(expected) != set(DATA_FILES):
+        raise ValueError(f"meta.json in {path} doesn't list the files' checksums: re-export the snapshot.")
+    raw = {}
+    for f in DATA_FILES:
+        raw[f] = (path / f).read_bytes()
+        if hashlib.sha256(raw[f]).hexdigest() != expected[f]:
+            raise ValueError(f"{f} in {path} doesn't match meta.json: the snapshot is mixed or half "
+                             "uploaded (upload meta.json last).")
+    frames = {name: pd.read_parquet(io.BytesIO(raw[f"{name}.parquet"])) for name in FRAMES}
     up = Upcoming(season=meta["season"], gameweek=meta["gameweek"],
                   deadline=pd.Timestamp(meta["first_kickoff"]), last_played_gw=meta["data_through_gw"],
                   gameweeks=list(meta["gameweeks"]), **frames)
-    model = json.loads((path / "model.json").read_text())
-    return Snapshot(upcoming=up, fixtures=json.loads((path / "fixtures.json").read_text()),
+    model = json.loads(raw["model.json"])
+    return Snapshot(upcoming=up, fixtures=json.loads(raw["fixtures.json"]),
                     model_card=model.get("card", {}), meta=meta)
