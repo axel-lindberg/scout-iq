@@ -54,13 +54,16 @@ jobs:
 
       - uses: google-github-actions/setup-gcloud@v3
 
-      # Supabase pauses a free project after a week without database activity: a read keeps it awake.
-      # (Row-level security returns nothing to the public key; the query itself is what counts.)
+      # Supabase pauses a free project after a week without database activity: a query keeps it awake.
+      # The public key isn't allowed to read profiles, so 401 (permission denied, from the database
+      # itself) is the expected answer; only no answer at all is worth a warning.
       - name: Keep Supabase awake
         continue-on-error: true
         run: |
-          curl --fail --silent --show-error --max-time 20 -o /dev/null \
-            -H "apikey: $SUPABASE_ANON_KEY" "$SUPABASE_URL/rest/v1/profiles?select=id&limit=1"
+          code=$(curl --silent --max-time 20 -o /dev/null -w '%{http_code}' \
+            -H "apikey: $SUPABASE_ANON_KEY" "$SUPABASE_URL/rest/v1/profiles?select=id&limit=1")
+          echo "Supabase answered $code"
+          case "$code" in 200|401) ;; *) echo "::warning::Supabase didn't answer as expected ($code)"; exit 1 ;; esac
 
       - name: Read the live snapshot and saved state
         id: state
