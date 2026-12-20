@@ -121,7 +121,7 @@ My team: FPL entry endpoints (`fpl_api.fetch_entry_team`) or 15 hand-picked ids 
 `frontend/src/`
 - `api/`: `client.ts` (fetch + ApiError), `endpoints.ts` (one function per route), `queries.ts`
   (TanStack Query hooks), `schema.gen.ts` (generated, never edit by hand).
-- `app/`: `routes.tsx` (all pages), `Layout.tsx` (header + outlet + footer: not-affiliated line, Privacy).
+- `app/`: `routes.tsx` (all pages), `Layout.tsx` (header + outlet + footer: not-affiliated line, Privacy, Star on GitHub link).
 - `pages/`: `ScoutPage` (predictions + chat), `MyTeamPage` (team + chat), `PathsPage`, `FixturesPage`, `PrivacyPage`, `NotFoundPage`.
 - `features/`: `predictions/` (ranked list + player card: `PlayerRow`, `PlayerDetail`, `Filters`,
   `usePredictionsState`, client-side name `search.ts` over `/api/players`), `compare/`, `chat/`
