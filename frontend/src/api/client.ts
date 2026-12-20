@@ -1,4 +1,5 @@
 /** Small fetch wrapper: JSON in, JSON out, and one error type with a readable message. */
+import { accessToken } from "../features/auth/session";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -32,6 +33,8 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   try {
     const headers = new Headers(init.headers);
     headers.set("Accept", "application/json");
+    const token = await accessToken(); // signed in: the API checks it on per-user routes
+    if (token) headers.set("Authorization", `Bearer ${token}`);
     res = await fetch(path, { ...init, headers });
   } catch (e) {
     if (e instanceof DOMException && e.name === "AbortError") throw e; // cancelled by TanStack Query

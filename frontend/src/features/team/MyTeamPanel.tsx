@@ -3,19 +3,37 @@
  * bank and free transfers, then the planner.
  */
 import { useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import type { TeamAnalysis } from "../../api/endpoints";
 import { queryKeys, useLoadTeam } from "../../api/queries";
 import { SquadBuilder } from "./SquadBuilder";
 import { TeamSettings } from "./TeamSettings";
 import { rememberedTeamId, rememberTeamId, requestFor, saveTeam, useSavedTeam, type SavedTeam } from "../../lib/teamStore";
 import { Planner } from "./Planner";
+import { useProfile, useSaveFplTeamId } from "../auth/profile";
 
-function LoadById({ onLoaded }: { onLoaded: (a: TeamAnalysis) => void }) {
+/**
+ * autoLoad: no team is loaded, so load the one saved to the signed-in account (once), e.g. after
+ * signing in on a new device or again after signing out.
+ */
+function LoadById({ onLoaded, autoLoad }: { onLoaded: (a: TeamAnalysis) => void; autoLoad: boolean }) {
   const id = useId();
   const load = useLoadTeam();
+  const profile = useProfile();
+  const saveTeamId = useSaveFplTeamId();
   const [teamId, setTeamId] = useState(rememberedTeamId);
   const [invalid, setInvalid] = useState(false);
+
+  async function loadId(n: number) {
+    rememberTeamId(String(n));
+    try {
+      const a = await load.mutateAsync(n);
+      onLoaded(a);
+      if (profile.data?.fpl_team_id !== n) saveTeamId.mutate(n); // no-op when signed out
+    } catch {
+      /* shown below from load.error */
+    }
+  }
 
   async function submit() {
     const n = Number(teamId.trim());
@@ -24,13 +42,20 @@ function LoadById({ onLoaded }: { onLoaded: (a: TeamAnalysis) => void }) {
       return;
     }
     setInvalid(false);
-    rememberTeamId(String(n));
-    try {
-      onLoaded(await load.mutateAsync(n));
-    } catch {
-      /* shown below from load.error */
-    }
+    await loadId(n);
   }
+
+  const savedId = profile.data?.fpl_team_id ?? null;
+  const triedAuto = useRef(false);
+  const autoLoadSaved = useEffectEvent((n: number) => {
+    setTeamId(String(n));
+    void loadId(n);
+  });
+  useEffect(() => {
+    if (!autoLoad || savedId === null || triedAuto.current) return;
+    triedAuto.current = true;
+    autoLoadSaved(savedId);
+  }, [autoLoad, savedId]);
 
   return (
     <form
@@ -175,7 +200,7 @@ export function MyTeamPanel() {
         ) : (
           (!team || changing) && (
             <div className={`mt-6 grid gap-6 ${team ? "" : "py-6"} sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end`}>
-              <LoadById onLoaded={onLoaded} />
+              <LoadById onLoaded={onLoaded} autoLoad={!team} />
               <p className="text-[14px]">
                 <span className="text-muted">No team ID?</span>{" "}
                 <button

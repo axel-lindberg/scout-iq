@@ -1,5 +1,6 @@
 import { Link, NavLink } from "react-router";
 import { useStatus } from "../../api/queries";
+import { AccountLink } from "../auth/AuthPages";
 import { formatKickoff } from "../../lib/format";
 
 const PAGES = [
@@ -53,6 +54,9 @@ export function StatusHeader() {
             </p>
           </>
         )}
+        <div className="ml-auto">
+          <AccountLink />
+        </div>
       </div>
     </header>
   );
