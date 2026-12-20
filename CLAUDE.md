@@ -230,10 +230,9 @@ gcloud run deploy scout-iq-api --region europe-north1 --image europe-north1-dock
 
 - **Deployed** (2026-12-20, release PR #21; plan in `scout-iq deployment plan.md`): phases 1-6 live at
   https://scout-iq-pink.vercel.app. First runs on `main` passed: deploy (tests, WIF sign-in, Cloud Run) and
-  a manual quick update (FPL answers GitHub's runners; live API reloaded the snapshot in ~3 min). Google
-  sign-in works for test users only until the consent screen is published (needs the live `/privacy`).
-  Phase 7 on `deployment`: footer (not-affiliated + Privacy), Account page with Delete account, rate
-  limit, club marks drawn by us (no PL images), README section. Then: publish Google, launch checklist.
+  a manual quick update (FPL answers GitHub's runners; live API reloaded the snapshot in ~3 min). Phase 7
+  (release PR #23): footer, Account page with Delete account, rate limit, club marks drawn by us. Google
+  consent screen published and launch checklist done (2026-12-20): sign-in is open to everyone.
 - **Frontend redesign done and merged into `development`** (PR #13 + follow-ups), built on `design/predictions-exploration` (from
   `development`); tag `pre-redesign-baseline` = the original UI. Predictions is done (2026-12-17): top 20
   list with shirts + player card (xPts, 5-GW trend, fixtures), name search, header logo "ScoutIQ".
