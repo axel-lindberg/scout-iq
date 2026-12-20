@@ -26,16 +26,7 @@ const fake = vi.hoisted(() => {
         return { data: { subscription: { unsubscribe: () => undefined } } };
       },
       getSession: () => Promise.resolve({ data: { session: state.session } }),
-      signInWithPassword: vi.fn(({ email, password }: { email: string; password: string }) => {
-        if (password !== "right-password") return Promise.resolve({ error: { message: "Invalid login credentials" } });
-        state.session = session(email);
-        emit("SIGNED_IN");
-        return Promise.resolve({ error: null });
-      }),
-      signUp: vi.fn(() => Promise.resolve({ data: { session: null }, error: null })),
       signInWithOAuth: vi.fn(() => Promise.resolve({ error: null })),
-      resetPasswordForEmail: vi.fn(() => Promise.resolve({ error: null })),
-      updateUser: vi.fn(() => Promise.resolve({ error: null })),
       signOut: vi.fn(() => {
         state.session = null;
         emit("SIGNED_OUT");
@@ -78,7 +69,7 @@ beforeEach(() => {
   });
 });
 
-describe("accounts", () => {
+describe("accounts (Google only)", () => {
   it("keeps Predictions open but asks for an account on My team and Paths", async () => {
     mockApi(base);
     const { user } = renderApp("/");
@@ -88,27 +79,30 @@ describe("accounts", () => {
     await user.click(screen.getByRole("link", { name: "My team" }));
     expect(await screen.findByRole("heading", { name: "Sign in to use My team" })).toBeInTheDocument();
     expect(screen.queryByLabelText("FPL team ID")).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Create an account" })).toHaveAttribute("href", "/sign-up?next=%2Fmy-team");
+    expect(screen.queryByLabelText("Email")).not.toBeInTheDocument();   // no email + password form
 
     await user.click(screen.getByRole("link", { name: "Paths" }));
     expect(await screen.findByRole("heading", { name: "Sign in to use Paths" })).toBeInTheDocument();
   });
 
-  it("signs in with email and password and returns to the page that asked", async () => {
+  it("sends Google back to the page that asked", async () => {
     mockApi(base);
-    const { user, router } = renderApp("/sign-in?next=%2Fpaths");
-    await user.type(await screen.findByLabelText("Email"), "fan@example.com");
-    await user.type(screen.getByLabelText("Password"), "wrong");
-    await user.click(screen.getByRole("button", { name: "Sign in" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Wrong email or password.");
-
-    await user.clear(screen.getByLabelText("Password"));
-    await user.type(screen.getByLabelText("Password"), "right-password");
-    await user.click(screen.getByRole("button", { name: "Sign in" }));
-    await waitFor(() => {
-      expect(router.state.location.pathname).toBe("/paths");
+    const { user } = renderApp("/paths");
+    await user.click(await screen.findByRole("button", { name: "Continue with Google" }));
+    expect(fake.client.auth.signInWithOAuth).toHaveBeenCalledWith({
+      provider: "google",
+      options: { redirectTo: "http://localhost:3000/paths" },
     });
-    expect(screen.getByText("fan@example.com")).toBeInTheDocument();
+  });
+
+  it("the sign-in page sends Google back to its next page", async () => {
+    mockApi(base);
+    const { user } = renderApp("/sign-in?next=%2Ffixtures");
+    await user.click(await screen.findByRole("button", { name: "Continue with Google" }));
+    expect(fake.client.auth.signInWithOAuth).toHaveBeenCalledWith({
+      provider: "google",
+      options: { redirectTo: "http://localhost:3000/fixtures" },
+    });
   });
 
   it("never redirects to another site after sign-in", async () => {
@@ -120,38 +114,11 @@ describe("accounts", () => {
     });
   });
 
-  it("starts Google sign-in, sign-up and password reset with the right return addresses", async () => {
-    mockApi(base);
-    const { user } = renderApp("/sign-up?next=%2Fpaths");
-    await user.click(await screen.findByRole("button", { name: "Continue with Google" }));
-    expect(fake.client.auth.signInWithOAuth).toHaveBeenCalledWith({
-      provider: "google",
-      options: { redirectTo: "http://localhost:3000/paths" },
-    });
-    await user.type(screen.getByLabelText("Email"), "new@example.com");
-    await user.type(screen.getByLabelText("Password (at least 8 characters)"), "long-enough");
-    await user.click(screen.getByRole("button", { name: "Create account" }));
-    expect(await screen.findByRole("status")).toHaveTextContent("Check new@example.com for a link");
-    expect(fake.client.auth.signUp).toHaveBeenCalledWith({
-      email: "new@example.com",
-      password: "long-enough",
-      options: { emailRedirectTo: "http://localhost:3000/paths" },
-    });
-
-    await user.click(within(screen.getByRole("banner")).getByRole("link", { name: "Sign in" }));
-    await user.click(await screen.findByRole("link", { name: "Forgot your password?" }));
-    await user.type(await screen.findByLabelText("Email"), "new@example.com");
-    await user.click(screen.getByRole("button", { name: "Send reset link" }));
-    expect(await screen.findByRole("status")).toHaveTextContent("If new@example.com has an account");
-    expect(fake.client.auth.resetPasswordForEmail).toHaveBeenCalledWith("new@example.com", {
-      redirectTo: "http://localhost:3000/update-password",
-    });
-  });
-
   it("sends the token, saves the team ID to the account, and brings the team back after signing in again", async () => {
     const api = mockApi({ ...base, "POST /api/team/analyze": teamAnalysis() });
     signedIn();
     const { user } = renderApp("/my-team");
+    expect(await screen.findByText("fan@example.com")).toBeInTheDocument();
     await user.type(await screen.findByLabelText("FPL team ID"), "1234567");
     await user.click(screen.getByRole("button", { name: "Load team" }));
     expect(await screen.findByText("Sample XI")).toBeInTheDocument();
@@ -165,11 +132,12 @@ describe("accounts", () => {
     expect(window.localStorage.getItem("scout-iq.team")).toBeNull(); // nothing left for the next person
     expect(window.localStorage.getItem("scout-iq.teamId")).toBeNull();
 
-    await user.click(within(screen.getByRole("banner")).getByRole("link", { name: "Sign in" }));
-    await user.type(await screen.findByLabelText("Email"), "fan@example.com");
-    await user.type(screen.getByLabelText("Password"), "right-password");
-    await user.click(screen.getByRole("button", { name: "Sign in" }));
-    expect(await screen.findByText("Sample XI")).toBeInTheDocument(); // loaded from the account
+    // Back from Google, signed in again: the team comes from the account.
+    fake.state.session = fake.session("fan@example.com");
+    act(() => {
+      fake.emit("SIGNED_IN");
+    });
+    expect(await screen.findByText("Sample XI")).toBeInTheDocument();
     const loads = api.callsTo("/api/team/analyze").filter((c) => (c.body as { team_id?: number }).team_id === 1234567);
     expect(loads).toHaveLength(2);
   });

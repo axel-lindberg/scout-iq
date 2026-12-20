@@ -55,7 +55,7 @@ Vercel Web Analytics via `<Analytics />` in `main.tsx`.
 Accounts: Supabase project `fhqmnrbuildmsisrundm` (EU). Browser: supabase-js (`lib/supabase.ts`, PKCE),
 URL + publishable key in `frontend/.env.production` (public by design; `npm run dev` and tests have no
 accounts, so every page is open). `features/auth/`: `session.ts` (`useAuth`, signing out clears the saved
-team), `AuthPages.tsx` (sign in/up, Google, reset, `RequireAuth` on My team + Paths, header `AccountLink`),
+team), `AuthPages.tsx` (Google only: `/sign-in`, `RequireAuth` on My team + Paths, header `AccountLink`),
 `profile.ts` (`profiles.fpl_team_id`: saved on load by ID, auto-loaded when no team is loaded). `apiFetch`
 sends `Authorization: Bearer`. API: `auth.py` checks the token against the project's JWKS (ES256) on
 `/api/team/analyze` when `SUPABASE_URL` + `SUPABASE_ANON_KEY` are set (else open), and inserts one
@@ -395,3 +395,6 @@ gcloud run deploy scout-iq-api --region europe-north1 --image europe-north1-dock
   with the user's own token under row-level security, so no Supabase secret exists in any service.
   Only `/api/team/analyze` needs an account: the planner and Paths compute in the browser, and
   predictions, compare and fixtures stay open.
+- 2026-12-20: Google is the only sign-in, by Axel's choice: email + password needs an email service
+  (Supabase's built-in one only reaches the project team) for confirmations and resets. Supabase's
+  Email provider is to be turned off. Add email sign-up later with a domain + SMTP (e.g. Resend).

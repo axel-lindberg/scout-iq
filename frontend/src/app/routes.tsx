@@ -1,5 +1,5 @@
 import type { RouteObject } from "react-router";
-import { RequireAuth, ResetPasswordPage, SignInPage, SignUpPage, UpdatePasswordPage } from "../features/auth/AuthPages";
+import { RequireAuth, SignInPage } from "../features/auth/AuthPages";
 import { FixturesPage } from "../pages/FixturesPage";
 import { MyTeamPage } from "../pages/MyTeamPage";
 import { NotFoundPage } from "../pages/NotFoundPage";
@@ -36,9 +36,6 @@ export const routes: RouteObject[] = [
       },
       { path: "fixtures", element: <FixturesPage /> },
       { path: "sign-in", element: <SignInPage /> },
-      { path: "sign-up", element: <SignUpPage /> },
-      { path: "reset-password", element: <ResetPasswordPage /> },
-      { path: "update-password", element: <UpdatePasswordPage /> },
       { path: "privacy", element: <PrivacyPage /> },
       { path: "*", element: <NotFoundPage /> },
     ],

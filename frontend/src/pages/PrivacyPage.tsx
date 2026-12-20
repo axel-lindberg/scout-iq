@@ -10,7 +10,7 @@ export function PrivacyPage() {
       <h3 className="mt-6 text-[17px] font-semibold">What we store</h3>
       <p className="mt-2 text-ink-2">Only if you create an account:</p>
       <ul className="mt-2 list-disc space-y-1 pl-6 text-ink-2">
-        <li>Your email address, and your password as a secure hash (or, with Google sign-in, your Google account&apos;s email).</li>
+        <li>The email address of the Google account you sign in with (we never see your Google password).</li>
         <li>Your FPL team ID, once you load your team, so it&apos;s there next time.</li>
         <li>One record each time the app analyses a team: when, which gameweek, and whether it was loaded by ID or picked by hand. We use these to count how many people use ScoutIQ.</li>
       </ul>
