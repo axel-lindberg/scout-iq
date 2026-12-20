@@ -33,8 +33,8 @@ export function PrivacyPage() {
 
       <h3 className="mt-6 text-[17px] font-semibold">Deleting your data</h3>
       <p className="mt-2 text-ink-2">
-        Deleting your account deletes everything linked to it: your profile and every usage record. {/* TODO(phase 7):
-        a Delete account button, and a contact address chosen by Axel. */}
+        Signed in, click your email at the top right and choose <b className="text-ink">Delete account</b>. It deletes your
+        account, your saved FPL team ID and every usage record linked to you, at once and for good.
       </p>
 
       <h3 className="mt-6 text-[17px] font-semibold">Not affiliated</h3>

@@ -7,6 +7,7 @@
 import type { Session } from "@supabase/supabase-js";
 import { useSyncExternalStore } from "react";
 import { supabase } from "../../lib/supabase";
+import { clearPaths } from "../../lib/pathStore";
 import { rememberTeamId, saveTeam } from "../../lib/teamStore";
 
 export type AuthState =
@@ -29,9 +30,11 @@ function start() {
   started = true;
   supabase.auth.onAuthStateChange((event, session) => {
     if (event === "SIGNED_OUT") {
-      // A shared computer shouldn't show the last person's squad: the account brings it back.
+      // A shared computer shouldn't show the last person's squad or plans: the account brings the
+      // team back (Paths are a scratchpad in this browser only, so they go for good).
       saveTeam(null);
       rememberTeamId("");
+      clearPaths();
     }
     set(session ? { status: "signed-in", session } : { status: "signed-out", session: null });
   });

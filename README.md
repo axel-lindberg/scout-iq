@@ -2,6 +2,8 @@
 
 **An FPL (Fantasy Premier League) scout.** A LightGBM model predicts every player's points for the next five gameweeks. An LLM agent answers questions like *"who should I captain?"* from those predictions and the official injury news. Load your FPL team to get the best XI, captain and transfers, worked out by deterministic code and explained by the agent.
 
+**Live: [scout-iq-pink.vercel.app](https://scout-iq-pink.vercel.app).** Predictions, Compare and Fixtures are open to everyone; My team, the planner and Paths need a (free) Google sign-in. The live site runs without the AI chat, so it costs close to nothing.
+
 ![Predictions: the top 20 players by expected points next gameweek, with club shirts and fixture tags, beside the selected player's card with a five-gameweek trend](docs/screenshot.png)
 
 ## Results
@@ -78,6 +80,16 @@ flowchart LR
 - Player history resets each season, so early-season predictions are weaker. Priors from the two previous seasons were tried: they help in GW1 but not over the season, so they aren't used.
 - My team ignores bench points, and selling prices aren't public.
 - The agent isn't evaluated yet and sometimes adds claims the tools didn't give.
+
+## How it's deployed
+
+The live app never trains: a scheduled job does, and the API only serves its output.
+
+- **Update job** (GitHub Actions, every 3 hours, `.github/workflows/update.yml`): asks FPL what's new, then either a *full* update when a gameweek has finished and FPL has checked its data (download, rebuild features, refit the model with saved settings), a *quick* one for prices, injuries and news, or nothing. It checks the result (600+ players, five gameweeks, no gaps, plausible numbers, never older than what's live) and publishes a few-hundred-KB **snapshot** to a Cloud Storage bucket, keeping the last five for rollback. A failed check keeps the old snapshot live.
+- **API** (FastAPI on Google Cloud Run, `Dockerfile`): reads the snapshot from the bucket, starts in about a second, scales to zero, and picks up a new snapshot within minutes without a redeploy. Team analysis needs a signed-in user (Supabase tokens, checked against the project's public keys) and is rate limited.
+- **Frontend** (React on Vercel): `/api/*` is forwarded to Cloud Run, so the browser only talks to one site. Cookie-free page-view counts with Vercel Web Analytics.
+- **Accounts** (Supabase, EU, Google sign-in): a profile with the FPL team ID and one usage record per team analysis, both under row-level security. No secret key lives in any service.
+- **Deploys**: every push to `main` runs the tests, builds the API image and deploys it, signed in to Google with Workload Identity Federation (no key file). `main` changes only through pull requests with passing CI.
 
 ## Run it
 
