@@ -33,6 +33,13 @@ CSV format) -> `features.py` -> LightGBM (`models/lgbm.txt`) -> `upcoming.py` (p
 next 5 gameweeks) -> `tools.py` / `agent.py` -> `api.py` (FastAPI) -> React app in `frontend/`.
 Deployed: `scripts/export_snapshot.py` writes those predictions to `snapshot/` (`snapshot.py`) and the API
 loads only that (`SCOUT_SNAPSHOT`), no `data/raw`, model or LightGBM; training happens in the update job.
+Google Cloud project `scoutiq-518319`, region `europe-north1`: Cloud Run service `scout-iq-api`
+(https://scout-iq-api-147381838345.europe-north1.run.app; image from `Dockerfile` = `src/` +
+`requirements-serve.txt`, SA `scout-iq-api`, 0-2 instances, 1 GiB, `SCOUT_AI=off`); bucket
+`scoutiq-518319-snapshots` (`latest/` + `snapshots/<time>-gw<n>/`) mounted read-only at `/snapshot`;
+images in Artifact Registry `scout-iq`. `.github/workflows/deploy.yml` builds and deploys on pushes to
+`main` as SA `github-deploy` via Workload Identity Federation (pool `github`, provider `scout-iq`, which
+only accepts this repo's `main`). All IDs are in the workflow's `env:` (none are secrets).
 Fixture difficulty: played matches' xG -> `difficulty.py` (inside `predict_upcoming`) -> `/api/fixtures`.
 My team: FPL entry endpoints (`fpl_api.fetch_entry_team`) or 15 hand-picked ids -> `team.py`
 (per-GW xPts from `Upcoming.by_gw`) -> `POST /api/team/analyze` and the agent's `analyze_my_team`.
@@ -143,10 +150,21 @@ python scripts/serve.py              # API (+ built app) on :8000; reads data on
 SCOUT_AI=off python scripts/serve.py # no agent or news; /api/chat and /api/news 404 (the deployed build)
 python scripts/export_snapshot.py    # predictions -> snapshot/ (gitignored), ~40 s
 SCOUT_SNAPSHOT=snapshot SCOUT_AI=off python scripts/serve.py   # as deployed: starts in ~1 s from snapshot/ only
+docker build -t scout-iq-api . && docker run -p 8080:8080 -v "$PWD/snapshot:/snapshot/latest:ro" scout-iq-api
+gcloud storage cp -r snapshot/* gs://scoutiq-518319-snapshots/latest/   # by hand until the update job (phase 4)
 cd frontend && npm run dev           # dev UI on :5173, proxies /api to :8000
 pytest -q                            # backend tests, no network or API key
 cd frontend && npm run typecheck && npm run lint && npm run test && npm run build   # build -> dist/
 cd frontend && npm run gen:api       # after changing an API response model
+```
+
+First deploy (the workflow then only swaps the image; rerun this to change settings):
+```bash
+gcloud run deploy scout-iq-api --region europe-north1 --image europe-north1-docker.pkg.dev/scoutiq-518319/scout-iq/api:TAG \
+  --service-account scout-iq-api@scoutiq-518319.iam.gserviceaccount.com --min-instances 0 --max-instances 2 \
+  --memory 1Gi --cpu 1 --concurrency 40 --timeout 60 --execution-environment gen2 --allow-unauthenticated \
+  --add-volume name=snapshots,type=cloud-storage,bucket=scoutiq-518319-snapshots,readonly=true \
+  --add-volume-mount volume=snapshots,mount-path=/snapshot
 ```
 
 ## Rules that must not break
@@ -183,7 +201,8 @@ cd frontend && npm run gen:api       # after changing an API response model
 
 - **Deployment** (branch `deployment`, plan in `scout-iq deployment plan.md`): phases 1-2 done (AI off
   with `SCOUT_AI=off`; `requirements-serve.txt` without LightGBM; API from a snapshot; `--final-only`;
-  header "Updated after GW n"). Next: phase 3, the API on Cloud Run (needs Axel's Google Cloud project).
+  header "Updated after GW n"). Phase 3: API live on Cloud Run (2026-12-20; status/predictions ~0.2-0.5 s,
+  team analysis ~4 s); the deploy workflow is untested until the first push to `main`. Next: phase 4.
 - **Frontend redesign done and merged into `development`** (PR #13 + follow-ups), built on `design/predictions-exploration` (from
   `development`); tag `pre-redesign-baseline` = the original UI. Predictions is done (2026-12-17): top 20
   list with shirts + player card (xPts, 5-GW trend, fixtures), name search, header logo "ScoutIQ".
@@ -327,3 +346,7 @@ cd frontend && npm run gen:api       # after changing an API response model
   data, incl. team analysis). `--final-only` refits with the saved settings and reproduced the full run's
   model files byte for byte. `SCOUT_SNAPSHOT` is a folder path; on Cloud Run the bucket is to be mounted
   as a volume, so the API needs no Cloud Storage client.
+- 2026-12-20: Cloud Run reads the snapshot through a read-only Cloud Storage volume mount, not a storage
+  client, and the bucket stays private (only SA `scout-iq-api` reads it). Deploy IDs live in the
+  workflow, not GitHub variables: they aren't secrets, and Workload Identity Federation (main only)
+  replaces any key file.
