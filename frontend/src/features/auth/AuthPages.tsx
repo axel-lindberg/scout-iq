@@ -3,9 +3,10 @@
  * password would need an email service for confirmations and resets, so it's off by Axel's choice.
  * My team and Paths need an account (RequireAuth); everything else stays open.
  */
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router";
 import { useProfile } from "./profile";
+import { googleClientId, loadGoogleId, makeNonce } from "../../lib/googleSignIn";
 import { supabase } from "../../lib/supabase";
 import { safeNext, useAuth } from "./session";
 
@@ -25,8 +26,100 @@ function Shell({ title, children, lead }: { title: string; lead?: ReactNode; chi
   );
 }
 
-/** "Continue with Google": leaves for Google and comes back to `next`, signed in. */
+/**
+ * "Continue with Google". On the origins Google's own button is set up for (lib/googleSignIn.ts) it's
+ * that button: a Google window, then the ID token goes to Supabase and this page is signed in where it
+ * is. Elsewhere (Vercel previews), or if Google's script won't load, the redirect: leave for Google
+ * via Supabase and come back to `next`, signed in.
+ */
 function GoogleButton({ next }: { next: string }) {
+  const clientId = googleClientId();
+  const [failed, setFailed] = useState(false);
+  if (clientId && !failed)
+    return (
+      <GoogleIdButton
+        clientId={clientId}
+        onUnavailable={() => {
+          setFailed(true);
+        }}
+      />
+    );
+  return <RedirectButton next={next} />;
+}
+
+/** Google's button (drawn by Google in its iframe); signing in updates useAuth, so the page moves on by itself. */
+function GoogleIdButton({ clientId, onUnavailable }: { clientId: string; onUnavailable: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [ready, setReady] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const unavailable = useRef(onUnavailable);
+  useEffect(() => {
+    unavailable.current = onUnavailable;
+  });
+  useEffect(() => {
+    let live = true;
+    void Promise.all([loadGoogleId(), makeNonce()])
+      .then(([gid, nonce]) => {
+        const el = box.current;
+        if (!live || !el || !supabase) return;
+        const client = supabase;
+        gid.initialize({
+          client_id: clientId,
+          nonce: nonce.hashed,
+          ux_mode: "popup",
+          use_fedcm_for_button: true,
+          auto_select: false,
+          callback: ({ credential }) => {
+            if (!credential) {
+              setError("Google didn't return a sign-in.");
+              return;
+            }
+            setError(null);
+            void client.auth
+              .signInWithIdToken({ provider: "google", token: credential, nonce: nonce.raw })
+              .then(({ error: e }) => {
+                if (e && live) setError(e.message);
+              });
+          },
+        });
+        gid.renderButton(el, {
+          type: "standard",
+          theme: "filled_black",
+          size: "large",
+          text: "continue_with",
+          shape: "pill",
+          logo_alignment: "center",
+          width: Math.min(400, Math.max(200, Math.floor(el.getBoundingClientRect().width))),
+        });
+        setReady(true);
+      })
+      .catch(() => {
+        if (live) unavailable.current();
+      });
+    return () => {
+      live = false;
+    };
+  }, [clientId]);
+  return (
+    <>
+      {/* Google draws its button into this box: no React children inside it */}
+      <div ref={box} className={`flex w-full justify-center ${ready ? "min-h-11" : ""}`} />
+      {!ready && (
+        <p role="status" className="flex min-h-11 items-center justify-center text-[13px] text-muted">
+          Loading Google sign-in…
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="text-[14px] text-bad">
+          Couldn&apos;t sign in with Google: {error}
+        </p>
+      )}
+    </>
+  );
+}
+
+/** The redirect flow: leaves for Google (via the Supabase project's address) and comes back to `next`. */
+function RedirectButton({ next }: { next: string }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   return (
